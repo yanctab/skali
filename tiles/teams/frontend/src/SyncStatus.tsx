@@ -20,6 +20,7 @@ import { entryRefusal, writeEntry, type EntryValues, type Kind, type Wrong } fro
 import { EntryForm } from "./EntryForm";
 import type { AdminTeam } from "./TeamsTab";
 import { teamsTexts } from "./texts";
+import type { UserList } from "./UserForm";
 
 /** A line of a team's page that was not read. */
 interface UnreadText {
@@ -60,6 +61,8 @@ interface Run {
   };
   /** The lines that were not read, by team. */
   unread: { team_id: number; team: string; lines: UnreadText[] }[];
+  /** The coaches that no one user's name was that of. */
+  not_linked?: { team: string; coach: string; why: "no_user" | "several_users" }[];
   /** Of a run that is going only. */
   progress?: { read: number; left: number; current_page: string | null };
 }
@@ -142,6 +145,7 @@ interface UnreadLineProps {
   problem?: string | null;
   /** The roles the coaches have now. */
   roles?: string[];
+  readUsers?: (name: string) => Promise<UserList>;
   onOpen: () => void;
   onCancel: () => void;
   onSave: (values: EntryValues) => Promise<Wrong | null>;
@@ -158,6 +162,7 @@ export function UnreadLine({
   added,
   problem,
   roles,
+  readUsers,
   onOpen,
   onCancel,
   onSave,
@@ -193,6 +198,7 @@ export function UnreadLine({
               team.name,
             )}
             roles={roles}
+            readUsers={readUsers}
             submitLabel={kind === "coach" ? teamsTexts.addCoach : teamsTexts.addPractice}
             onSave={onSave}
             onCancel={onCancel}
@@ -234,7 +240,7 @@ export function UnreadLine({
 }
 
 /** The lines of the teams' pages that the sync could not read, each team's under its name. */
-function Unread({ unread, teams, onAdd }: UnreadProps & { unread: Run["unread"] }) {
+function Unread({ unread, teams, onAdd, readUsers }: UnreadProps & { unread: Run["unread"] }) {
   // A line is known by its team and its place among the team's lines
   const [open, setOpen] = useState<string | null>(null);
   const [added, setAdded] = useState<Record<string, string>>({});
@@ -279,6 +285,7 @@ function Unread({ unread, teams, onAdd }: UnreadProps & { unread: Run["unread"] 
                       line={line}
                       team={team}
                       roles={roles}
+                      readUsers={readUsers}
                       open={open === key}
                       added={added[key] ?? null}
                       problem={problems[key]}
@@ -303,6 +310,7 @@ interface UnreadProps {
   /** Every team; null or left out until they are read. */
   teams?: AdminTeam[] | null;
   onAdd?: Add;
+  readUsers?: (name: string) => Promise<UserList>;
 }
 
 /** Teams that had something from their page before, and now none of it. */
@@ -329,8 +337,28 @@ function Delisted({ teams }: { teams: string[] }) {
   );
 }
 
+/**
+ * The coaches the sync linked to no user. Those with a name that several users
+ * have are open, as an admin has to say which one; the rest are folded.
+ */
+function NotLinked({ coaches }: { coaches: NonNullable<Run["not_linked"]> }) {
+  if (coaches.length === 0) return null;
+  const lines = (why: "no_user" | "several_users") =>
+    coaches.filter((one) => one.why === why).map((one) => `${one.coach}, ${one.team}`);
+  const several = lines("several_users");
+  const nobody = lines("no_user");
+  return (
+    <div className="flex flex-col gap-2">
+      <SectionTitle as="h3">{teamsTexts.notLinked}</SectionTitle>
+      <Hint>{several.length > 0 ? teamsTexts.severalUsersHint : teamsTexts.noUserHint}</Hint>
+      {several.length > 0 && <Lines lines={several} />}
+      <Folded summary={teamsTexts.coachesNoUser(nobody.length)} lines={nobody} />
+    </div>
+  );
+}
+
 /** What a sync that stored changed and found, what needs a look first. */
-function Result({ run, teams, onAdd }: UnreadProps & { run: Run }) {
+function Result({ run, teams, onAdd, readUsers }: UnreadProps & { run: Run }) {
   const { added, updated, delisted, returned } = run.teams;
   const { without_coaches, lost_coaches, lost_practices } = run.teams;
   return (
@@ -344,7 +372,8 @@ function Result({ run, teams, onAdd }: UnreadProps & { run: Run }) {
         ]}
       />
       <Delisted teams={delisted} />
-      <Unread unread={run.unread} teams={teams ?? null} onAdd={onAdd} />
+      <NotLinked coaches={run.not_linked ?? []} />
+      <Unread unread={run.unread} teams={teams ?? null} onAdd={onAdd} readUsers={readUsers} />
       <Lost title={teamsTexts.hadCoaches} hint={teamsTexts.coachesLostHint} teams={lost_coaches} />
       <Lost
         title={teamsTexts.hadPractices}
@@ -366,7 +395,13 @@ function Result({ run, teams, onAdd }: UnreadProps & { run: Run }) {
 }
 
 /** The latest run: how far it has come, or how it ended. It stays until the next one. */
-export function Latest({ run, now, teams, onAdd }: UnreadProps & { run: Run; now: string }) {
+export function Latest({
+  run,
+  now,
+  teams,
+  onAdd,
+  readUsers,
+}: UnreadProps & { run: Run; now: string }) {
   return (
     <div className="flex flex-col gap-3">
       {/* Only the state: figures that change each second are not read out */}
@@ -399,7 +434,7 @@ export function Latest({ run, now, teams, onAdd }: UnreadProps & { run: Run; now
       )}
       {(run.status === "done" || run.status === "done_with_errors") && (
         // What was added from one sync's lines says nothing of the next one's
-        <Result key={run.id} run={run} teams={teams} onAdd={onAdd} />
+        <Result key={run.id} run={run} teams={teams} onAdd={onAdd} readUsers={readUsers} />
       )}
       {run.status === "failed" && (
         <p className="wrap-anywhere">
@@ -593,7 +628,15 @@ export function SyncStatus({ client, moduleId, hasSource, teams, reload }: SyncS
       {read && !latest && <p>{teamsTexts.noSyncYet}</p>}
       {read && latest && (
         <>
-          <Latest run={latest} now={read.now} teams={teams} onAdd={add} />
+          <Latest
+            run={latest}
+            now={read.now}
+            teams={teams}
+            onAdd={add}
+            readUsers={(name) =>
+              client.readModule<UserList>(moduleId, `/admin/users?like=${encodeURIComponent(name)}`)
+            }
+          />
           <History runs={read.runs} />
         </>
       )}

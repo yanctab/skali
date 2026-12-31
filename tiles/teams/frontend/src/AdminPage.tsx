@@ -1,5 +1,6 @@
 import { Message, PageLayout, type TilePageProps } from "@skali/kit";
 import { useCallback, useEffect, useState } from "react";
+import { LeadTeams } from "./LeadTeams";
 import { SourceForm, type Source } from "./SourceForm";
 import { SyncStatus } from "./SyncStatus";
 import { TeamsTab, type AdminTeam } from "./TeamsTab";
@@ -16,7 +17,7 @@ interface Answer {
 export function AdminPage({ client, moduleId }: TilePageProps) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [failed, setFailed] = useState(false);
-  // Both tabs show and change the teams
+  // Every tab shows or changes the teams
   const [teams, setTeams] = useState<AdminTeam[] | null>(null);
   const [teamsFailed, setTeamsFailed] = useState(false);
   const loadTeams = useCallback(
@@ -63,6 +64,19 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
             label: teamsTexts.title,
             content: (
               <TeamsTab
+                client={client}
+                moduleId={moduleId}
+                teams={teams}
+                failed={teamsFailed}
+                reload={loadTeams}
+              />
+            ),
+          },
+          {
+            id: "lead",
+            label: teamsTexts.leadTeams,
+            content: (
+              <LeadTeams
                 client={client}
                 moduleId={moduleId}
                 teams={teams}

@@ -38,6 +38,8 @@ type AdminEntry<T> = T & {
 type AdminCoach = AdminEntry<Team["coaches"][number]> & {
   /** The account they are linked to. */
   user: User | null;
+  /** It has no name of its own: `name` is the user's. */
+  from_user?: boolean;
 };
 type AdminPractice = AdminEntry<Practice>;
 
@@ -524,6 +526,7 @@ export function Roster({
         }
         values={changed && valuesOf(changed)}
         roles={roles.filter(Boolean)}
+        readUsers={links.readUsers}
         submitLabel={
           entry !== null
             ? teamsTexts.saveChanges
@@ -666,8 +669,12 @@ export function Roster({
 }
 
 /** The values that the form of a coach or practice starts with. */
-function valuesOf(entry: AdminCoach | AdminPractice): EntryValues {
-  if ("name" in entry) return { name: entry.name, role: entry.role };
+export function valuesOf(entry: AdminCoach | AdminPractice): EntryValues {
+  if ("name" in entry) {
+    const { name, role, user, from_user } = entry;
+    // With the user picked, the server writes no name
+    return from_user && user ? { name, role, user: user.id } : { name, role };
+  }
   const { weekday, starts_at, ends_at, venue, note } = entry;
   return { weekday, starts_at, ends_at, venue, note };
 }

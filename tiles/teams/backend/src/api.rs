@@ -9,7 +9,7 @@ use skali_module_api::axum::Json;
 use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::sqlx::{self, PgPool};
-use skali_module_api::{AuditError, Ctx};
+use skali_module_api::{AuditError, Ctx, UserId};
 use url::Url;
 
 use crate::repo::{Change, Keep, Removal, Restore};
@@ -19,7 +19,33 @@ use crate::{links, repo, run, source, sync, website};
 
 /// The teams that are shown to those who have the `teams` tile.
 pub async fn read_teams(ctx: &Ctx) -> Result<Vec<repo::Team>, sqlx::Error> {
-    repo::active(ctx.db()).await
+    let teams = all_teams(ctx).await?.into_iter();
+    Ok(teams
+        .filter(|team| team.status == "active")
+        .map(repo::AdminTeam::shown)
+        .collect())
+}
+
+/// [`repo::all`], with a coach who has no name of their own named as their user
+/// is now.
+pub async fn all_teams(ctx: &Ctx) -> Result<Vec<repo::AdminTeam>, sqlx::Error> {
+    let mut teams = repo::all(ctx.db()).await?;
+    let ids: Vec<UserId> = teams
+        .iter()
+        .flat_map(|team| &team.coaches)
+        .filter(|coach| coach.entry.from_user)
+        .filter_map(|coach| coach.entry.user_id)
+        .collect();
+    let names = ctx.display_names(&ids).await?;
+    for coach in teams.iter_mut().flat_map(|team| &mut team.coaches) {
+        let Some(name) = coach.entry.user_id.and_then(|id| names.get(&id)) else {
+            continue;
+        };
+        if coach.entry.from_user {
+            coach.entry.coach.name.clone_from(name);
+        }
+    }
+    Ok(teams)
 }
 
 /// `GET /teams`.
@@ -32,7 +58,7 @@ pub async fn teams(ctx: Ctx) -> Response {
 
 /// `GET /admin/teams`: every team, removed ones too.
 pub async fn admin_teams(ctx: Ctx) -> Response {
-    let Ok(mut teams) = repo::all(ctx.db()).await else {
+    let Ok(mut teams) = all_teams(&ctx).await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let users = match links::users(&ctx).await {
@@ -251,7 +277,7 @@ pub async fn sync_now(ctx: Ctx) -> Response {
     // A task of its own, which outlives the request. How it ends is on the
     // run's record
     tokio::spawn(async move {
-        let _ = started.go(ctx.db()).await;
+        let _ = started.go(&ctx).await;
     });
     (StatusCode::ACCEPTED, Json(json!({ "run": id }))).into_response()
 }

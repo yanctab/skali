@@ -6,6 +6,7 @@ use skali_module_api::sqlx::{self, postgres::PgRow, Connection, PgConnection, Pg
 use skali_module_api::{Ctx, UserId};
 
 use crate::changes::Changes;
+use crate::links::Why;
 use crate::practices;
 
 /// How many runs are kept.
@@ -35,6 +36,8 @@ pub struct Run {
     pub teams: Teams,
     /// The lines that were not read, by team.
     pub unread: Vec<Unread>,
+    /// The coaches it could not link to a user.
+    pub not_linked: Vec<NotLinked>,
     /// Of a run that is going only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub progress: Option<Progress>,
@@ -53,6 +56,16 @@ pub struct Teams {
     /// Had coaches from their page before, and now none.
     pub lost_coaches: Vec<String>,
     pub lost_practices: Vec<String>,
+}
+
+/// A coach that a run found no one user for, by the names they had then, and
+/// the team by the one it has now.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct NotLinked {
+    pub team: String,
+    pub coach: String,
+    pub why: Why,
 }
 
 /// The lines of a team's page that a run could not read.
@@ -233,6 +246,7 @@ fn run(row: PgRow) -> Result<Run, sqlx::Error> {
         errors: row.try_get("errors")?,
         teams: Teams::default(),
         unread: Vec::new(),
+        not_linked: Vec::new(),
         progress,
     })
 }
@@ -268,6 +282,7 @@ pub async fn history(db: &PgPool) -> Result<Vec<Run>, sqlx::Error> {
     let mut runs: Vec<Run> = rows.into_iter().map(run).collect::<Result<_, _>>()?;
     add_teams(db, &mut runs).await?;
     add_unread(db, &mut runs).await?;
+    add_not_linked(db, &mut runs).await?;
     Ok(runs)
 }
 
@@ -293,6 +308,31 @@ async fn add_teams(db: &PgPool, runs: &mut [Run]) -> Result<(), sqlx::Error> {
             _ => &mut run.teams.lost_practices,
         };
         teams.push(row.try_get("name")?);
+    }
+    Ok(())
+}
+
+async fn add_not_linked(db: &PgPool, runs: &mut [Run]) -> Result<(), sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT u.run_id, t.name AS team, u.name AS coach, u.several
+         FROM teams.run_unlinked u
+         JOIN teams.team t ON t.id = u.team_id ORDER BY u.run_id, u.position",
+    )
+    .fetch_all(db)
+    .await?;
+    for row in rows {
+        let id: i64 = row.try_get("run_id")?;
+        let Some(run) = runs.iter_mut().find(|run| run.id == id) else {
+            continue;
+        };
+        run.not_linked.push(NotLinked {
+            team: row.try_get("team")?,
+            coach: row.try_get("coach")?,
+            why: match row.try_get("several")? {
+                true => Why::SeveralUsers,
+                false => Why::NoUser,
+            },
+        });
     }
     Ok(())
 }

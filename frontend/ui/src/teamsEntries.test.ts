@@ -76,8 +76,12 @@ describe("the coaches and practices on the Teams tab", () => {
   });
 
   it.each([
-    ["coach", null, /Add coach to Youth Red Name Role .*also over MCP/],
-    ["coach", 11, /Edit coach of Youth Red Name Role .*also over MCP/],
+    [
+      "coach",
+      null,
+      /Add coach to Youth Red Name .*Another name is kept as a name only\. Role .*also over MCP/,
+    ],
+    ["coach", 11, /Edit coach of Youth Red Name .*Role .*also over MCP/],
     [
       "practice",
       null,

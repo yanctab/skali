@@ -1,7 +1,17 @@
-import { Button, capitalised, FormField, Hint, SectionTitle, Select, TextInput } from "@skali/kit";
-import { useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  Button,
+  capitalised,
+  FormField,
+  Hint,
+  PersonSelect,
+  SectionTitle,
+  Select,
+  TextInput,
+} from "@skali/kit";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { dayName, weekdays, type EntryValues, type Kind, type Wrong } from "./entries";
 import { teamsTexts } from "./texts";
+import { people, type User, type UserList } from "./UserForm";
 
 /** A form that adds starts empty: nothing is guessed. */
 const blank = {
@@ -18,6 +28,8 @@ interface EntryFormProps {
   values?: EntryValues;
   /** The roles the coaches have now, offered while one is written. */
   roles?: string[];
+  /** Reads the users a coach's name is picked among. */
+  readUsers?: (name: string) => Promise<UserList>;
   submitLabel: string;
   /** Gives what is wrong with a field, or null when the form is done with. */
   onSave: (values: EntryValues) => Promise<Wrong | null>;
@@ -31,15 +43,30 @@ export function EntryForm({
   level = "h2",
   values,
   roles = [],
+  readUsers,
   submitLabel,
   onSave,
   onCancel,
 }: EntryFormProps) {
-  const [written, setWritten] = useState<Record<string, string>>({ ...(values ?? blank[kind]) });
+  // The user of a coach is what is picked, not one of the written fields
+  const { user, ...fields } = (values ?? blank[kind]) as Record<string, string> & { user?: number };
+  const [written, setWritten] = useState<Record<string, string>>(fields);
   const [wrong, setWrong] = useState<Wrong | null>(null);
   const [saving, setSaving] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const listId = useId();
+  const [users, setUsers] = useState<User[]>([]);
+  const [picked, setPicked] = useState<number | null>(user ?? null);
+
+  useEffect(() => {
+    // Without the list the name is still kept, as a name only
+    if (kind === "coach")
+      readUsers?.("").then(
+        (read) => setUsers(read.users),
+        () => {},
+      );
+    // Read when the form opens: `readUsers` is another function at each drawing
+  }, [kind]);
 
   const field = (name: string) => ({
     name,
@@ -54,7 +81,8 @@ export function EntryForm({
     if (saving) return;
     setSaving(true);
     setWrong(null);
-    const refused = await onSave(written as unknown as EntryValues);
+    const entry = picked === null ? written : { ...written, user: picked };
+    const refused = await onSave(entry as unknown as EntryValues);
     setSaving(false);
     if (refused) {
       setWrong(refused);
@@ -67,9 +95,20 @@ export function EntryForm({
       <SectionTitle as={level}>{heading}</SectionTitle>
       {kind === "coach" ? (
         <>
-          <FormField label={teamsTexts.name} error={error("name")}>
-            <TextInput autoFocus {...field("name")} />
-          </FormField>
+          <PersonSelect
+            autoFocus
+            name="name"
+            label={teamsTexts.name}
+            people={people(users)}
+            value={written.name}
+            picked={picked}
+            onChange={(name, user) => {
+              setWritten((before) => ({ ...before, name }));
+              setPicked(user);
+            }}
+            hint={teamsTexts.pickCoachHint}
+            error={error("name")}
+          />
           <FormField label={teamsTexts.role} hint={teamsTexts.roleHint}>
             <TextInput list={listId} {...field("role")} />
           </FormField>

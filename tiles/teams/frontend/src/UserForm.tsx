@@ -1,4 +1,12 @@
-import { Button, FormField, Message, Note, SectionTitle, Select } from "@skali/kit";
+import {
+  Button,
+  dateFormat,
+  Message,
+  Note,
+  PersonSelect,
+  SectionTitle,
+  type Person,
+} from "@skali/kit";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { teamsTexts } from "./texts";
 
@@ -7,6 +15,8 @@ export interface User {
   id: number;
   name: string;
   status: "registered" | "invited" | "active" | "disabled";
+  /** When the account was made. */
+  added: string;
   /** Whether it has the very name asked for; only the list of users says it. */
   same_name?: boolean;
 }
@@ -26,8 +36,19 @@ const statusName = (status: User["status"]) =>
     disabled: teamsTexts.userDisabled,
   })[status];
 
+const added = dateFormat({ day: "numeric", month: "short", year: "numeric" });
+
+/** The users as the field to pick one lists them: two of one name are told apart. */
+export const people = (users: User[]): Person[] =>
+  users.map((user) => ({
+    id: user.id,
+    name: user.name,
+    detail: teamsTexts.userDetail(statusName(user.status), added.format(new Date(user.added))),
+  }));
+
 interface Choices {
-  coach: { name: string; user: User | null };
+  /** `from_user`: it is there only as its user, so there is no link to remove. */
+  coach: { name: string; user: User | null; from_user?: boolean };
   onLink: (user: number) => Promise<unknown>;
   /** `newPerson`: the coach is not the user or users who have their name. */
   onRegister: (newPerson: boolean) => Promise<unknown>;
@@ -93,14 +114,17 @@ export function UserChoice({
   onUnlink,
   onCancel,
 }: Choices & { users: User[]; canRegister: boolean }) {
-  const [picked, setPicked] = useState(coach.user ? String(coach.user.id) : "");
+  const [chosen, setChosen] = useState<{ value: string; picked: number | null }>({
+    value: coach.user?.name ?? "",
+    picked: coach.user?.id ?? null,
+  });
   const [missing, setMissing] = useState(false);
   // Not `disabled`, which would drop the focus
   const [waiting, setWaiting] = useState(false);
   const registers = canRegister && !coach.user;
   const sameName = users.filter((user) => user.same_name);
   const [warned, setWarned] = useState(false);
-  const list = useRef<HTMLSelectElement>(null);
+  const field = useRef<HTMLInputElement>(null);
 
   async function run(act: () => Promise<unknown>) {
     if (waiting) return;
@@ -117,14 +141,15 @@ export function UserChoice({
     setWarned(true);
     setMissing(false);
     // With one user of the name there is no doubt which one is meant
-    if (sameName.length === 1) setPicked(String(sameName[0].id));
-    // On to the list, so that a second press does not register
-    list.current?.focus();
+    const [only, ...more] = sameName;
+    if (only && more.length === 0) setChosen({ value: only.name, picked: only.id });
+    // On to the field, so that a second press does not register
+    field.current?.focus();
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (picked) run(() => onLink(Number(picked)));
+    if (chosen.picked !== null) run(() => onLink(chosen.picked!));
     else setMissing(true);
   }
 
@@ -136,28 +161,20 @@ export function UserChoice({
           <SameNameWarning users={sameName} />
         </div>
       )}
-      <FormField
+      <PersonSelect
+        ref={field}
+        autoFocus
         label={teamsTexts.user}
+        people={people(users)}
+        value={chosen.value}
+        picked={chosen.picked}
+        onChange={(value, picked) => {
+          setChosen({ value, picked });
+          setMissing(false);
+        }}
         hint={registers && !warned ? teamsTexts.registerHint(coach.name) : undefined}
         error={missing ? teamsTexts.chooseUserFirst : undefined}
-      >
-        <Select
-          ref={list}
-          autoFocus
-          value={picked}
-          onChange={(event) => {
-            setPicked(event.target.value);
-            setMissing(false);
-          }}
-        >
-          <option value="">{teamsTexts.chooseUser}</option>
-          {users.map((user) => (
-            <option key={user.id} value={user.id}>
-              {teamsTexts.userOption(user.name, statusName(user.status))}
-            </option>
-          ))}
-        </Select>
-      </FormField>
+      />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" aria-disabled={waiting}>
           {teamsTexts.linkUser}
@@ -167,7 +184,7 @@ export function UserChoice({
             {warned ? teamsTexts.registerAnyway : teamsTexts.registerUser}
           </Button>
         )}
-        {coach.user && (
+        {coach.user && !coach.from_user && (
           <Button variant="quiet" aria-disabled={waiting} onClick={() => run(onUnlink)}>
             {teamsTexts.removeLink}
           </Button>

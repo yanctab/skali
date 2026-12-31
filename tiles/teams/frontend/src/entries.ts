@@ -9,6 +9,8 @@ export interface CoachValues {
   name: string;
   /** Empty when none is written. */
   role: string;
+  /** The user picked for the name, if one is. */
+  user?: number;
 }
 
 export interface PracticeValues {

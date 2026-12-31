@@ -6,6 +6,7 @@ use std::fmt;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use crate::{Directory, UserId};
@@ -29,6 +30,8 @@ pub struct ListedUser {
     /// The display name. Show it, never store it (ADR 0016).
     pub name: String,
     pub status: UserStatus,
+    /// When the account was made. It tells two users of one name apart.
+    pub added: DateTime<Utc>,
 }
 
 /// Why the users were not listed, or none was registered.

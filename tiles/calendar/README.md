@@ -11,7 +11,8 @@ games.
 
 `calendar` needs `teams` in the build (ADR 0036): a variant that lists `calendar` and not `teams`
 does not build. It reads the teams, their coaches and each coach's linked user through
-`teams.roster` only, never a table of `teams`.
+`teams.roster` only, never a table of `teams`. A coach that `teams` gives without a name is shown
+by the name their user has now.
 
 **A sync waits for the teams.** While `teams` has no team, "Sync now" is refused with "Set up and
 sync the teams first" and a link to `teams-admin` to one whose panel gives them that tile (an admin

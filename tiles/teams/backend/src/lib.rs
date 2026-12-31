@@ -11,6 +11,7 @@ mod contacts;
 mod entries;
 mod fetching;
 mod html;
+mod lead;
 mod links;
 mod list;
 mod page;
@@ -90,6 +91,7 @@ pub fn module() -> Module {
                 entries::delete_practice,
             ),
             Route::get("/admin/users", "configure", links::list),
+            Route::put("/admin/users/{user}/teams", "configure", lead::set),
             Route::put(
                 "/admin/teams/{id}/coaches/{coach}/user",
                 "configure",

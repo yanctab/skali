@@ -469,7 +469,12 @@ async fn a_module_that_fails_stops_the_deletion_and_is_named() {
 /// What `ctx.users().list` gives, as a tile's route would pass it on.
 async fn listed_to_a_tile(ctx: Ctx, like: Option<&str>) -> Result<String, UsersError> {
     let users = ctx.users().list(like).await?;
-    Ok(serde_json::to_value(users).unwrap().to_string())
+    let mut users = serde_json::to_value(users).unwrap();
+    // The date added differs from run to run
+    for user in users.as_array_mut().into_iter().flatten() {
+        user.as_object_mut().map(|user| user.remove("added"));
+    }
+    Ok(users.to_string())
 }
 
 /// A module that lists and registers users through the contract, from a

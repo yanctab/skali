@@ -6,7 +6,8 @@ use skali_module_api::sqlx::PgPool;
 use skali_module_api::{AuditError, Ctx, UserId};
 use url::Url;
 
-use crate::changes::{self, Changes, Failed};
+use crate::changes::{self, Changes, Failed, Linked};
+use crate::links::Names;
 use crate::source::Source;
 use crate::{coaches, fetching, list, page, repo, run};
 
@@ -96,9 +97,10 @@ impl Started {
 
     /// Reads the team list and stores its teams, or for a dry run only tells
     /// what that would change.
-    pub async fn go(self, db: &PgPool) -> Result<Changes, String> {
+    pub async fn go(self, ctx: &Ctx) -> Result<Changes, String> {
+        let db = ctx.db();
         let run = self.run_id();
-        let result = read(db, &self.source, &self.address, run).await;
+        let result = read(ctx, &self.source, &self.address, run).await;
         match self.held {
             Held::DryRun(lock) => lock
                 .release()
@@ -116,11 +118,12 @@ impl Started {
 }
 
 async fn read(
-    db: &PgPool,
+    ctx: &Ctx,
     source: &Source,
     address: &Url,
     run: Option<i64>,
 ) -> Result<Changes, String> {
+    let db = ctx.db();
     let (html, mut site) = fetching::list_page(source, address).await?;
     let listed = list::teams(&html, &site.found);
     // A changed page layout must not look like a club without teams
@@ -168,22 +171,45 @@ async fn read(
         }
     }
     changes.renamed(&listed, &pages, &coached);
+    // Asked for now, so that an account made while the pages were read counts
+    let users = ctx
+        .users()
+        .list(None)
+        .await
+        .map_err(|_| "could not read the users")?;
+    let names = Names::of(&users);
     match run {
         Some(run) => {
             run::progress(db, run, listed.len(), 0, None)
                 .await
                 .map_err(|_| "could not record the run")?;
-            repo::store(db, run, &listed, &pages, &changes)
+            let linked = repo::store(db, run, &listed, &pages, &mut changes, &names)
                 .await
                 .map_err(|_| "could not store the teams")?;
+            audit_links(ctx, &linked)
+                .await
+                .map_err(|_| "could not write the links to the audit log")?;
         }
         // What storing would leave, for the coaches without a user
         None => {
             let teams = repo::all(db)
                 .await
                 .map_err(|_| "could not read the coaches")?;
-            changes.coaches_after = changes::after(&listed, &pages, teams);
+            let mut coaches = changes::after(&listed, &pages, teams);
+            changes.link(&mut coaches, &names);
+            changes.coaches_after = coaches;
         }
     }
     Ok(changes)
+}
+
+/// Puts each link that a sync made in the audit log, as one made by hand is.
+async fn audit_links(ctx: &Ctx, linked: &[Linked]) -> Result<(), AuditError> {
+    for one in linked {
+        let target = one.id.to_string();
+        let details = json!({ "team": one.team_id });
+        ctx.audit("teams.coach.linked", Some(("coach", &target)), details)
+            .await?;
+    }
+    Ok(())
 }

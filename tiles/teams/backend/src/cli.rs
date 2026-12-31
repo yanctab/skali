@@ -4,7 +4,8 @@ use skali_module_api::clap::{Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::serde_json;
 use skali_module_api::{CommandResult, Ctx};
 
-use crate::changes::{self, Changes, Kind, Named, Page, WithoutUser};
+use crate::changes::{self, Changes, CoachOf, Kind, Named, Page};
+use crate::links::Why;
 use crate::practices::{self, Practice};
 use crate::{links, repo, sync};
 
@@ -33,7 +34,7 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
         .audit(&ctx)
         .await
         .map_err(|_| "could not write to the audit log, so nothing was synced")?;
-    let mut changes = started.go(ctx.db()).await?;
+    let mut changes = started.go(&ctx).await?;
     changes.without_user = without_user(&ctx, &mut changes, dry_run).await?;
     if matches.get_flag("json") {
         return serde_json::to_string(&changes).map_err(|error| error.to_string());
@@ -44,6 +45,7 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
             let numbers = format!("{} added, {} updated", changes.added, changes.updated);
             let lines = [numbers]
                 .into_iter()
+                .chain(links(&changes, "linked"))
                 .chain(moved(&changes, "delisted", "back on the list"))
                 .chain(notes(&changes));
             lines.collect::<Vec<_>>().join("\n")
@@ -57,7 +59,7 @@ async fn without_user(
     ctx: &Ctx,
     changes: &mut Changes,
     dry_run: bool,
-) -> Result<Vec<WithoutUser>, String> {
+) -> Result<Vec<CoachOf>, String> {
     let why = match dry_run {
         true => "the coaches without a user could not be read",
         false => "the teams are synced, but the coaches without a user could not be read",
@@ -68,6 +70,12 @@ async fn without_user(
     };
     let users = links::users(ctx).await.map_err(|_| why)?;
     Ok(changes::without_user(coaches, |id| users.contains_key(&id)))
+}
+
+/// The coaches that are linked, or would be.
+fn links<'a>(changes: &'a Changes, what: &'a str) -> impl Iterator<Item = String> + 'a {
+    let linked = changes.linked.iter();
+    linked.map(move |one| format!("{what}: {} {}", one.team, one.coach))
 }
 
 /// The teams that left the list and those that are on it again.
@@ -108,11 +116,19 @@ fn notes(changes: &Changes) -> Vec<String> {
         .without_user
         .iter()
         .map(|one| format!("coach without user: {} {}", one.team, one.coach));
+    let not_linked = changes.not_linked.iter().map(|one| {
+        let why = match one.why {
+            Why::NoUser => "no user has the name",
+            Why::SeveralUsers => "several users have the name",
+        };
+        format!("not linked: {} {}: {why}", one.team, one.coach)
+    });
     failed
         .chain(lost)
         .chain(lost_practices)
         .chain(without)
         .chain(unread)
+        .chain(not_linked)
         .chain(without_user)
         .collect()
 }
@@ -169,6 +185,7 @@ fn planned(changes: &Changes) -> String {
     );
     let found = changes.pages.iter().flat_map(on_page);
     let lines = teams
+        .chain(links(changes, "would link"))
         .chain(moved(changes, "would delist", "would bring back"))
         .chain(found)
         .chain(notes(changes))

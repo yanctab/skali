@@ -9,7 +9,7 @@ use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::json;
-use skali_module_api::{sqlx, Ctx};
+use skali_module_api::{sqlx, Ctx, UserId};
 use tile_teams_api::{Roster, Team};
 
 use crate::repo::PairChoice;
@@ -53,10 +53,29 @@ fn paired<'a>(
     }
 }
 
+/// [`Roster`], with each coach who has no name of their own named as their
+/// user is now.
+async fn roster(ctx: &Ctx) -> Result<Vec<Team>, sqlx::Error> {
+    let mut roster = ctx.ask(Roster).await?;
+    let unnamed = |team: &Team| {
+        let coaches = team.coaches.iter().filter(|coach| coach.name.is_empty());
+        coaches.filter_map(|coach| coach.user).collect::<Vec<_>>()
+    };
+    let ids: Vec<UserId> = roster.iter().flat_map(unnamed).collect();
+    let names = ctx.display_names(&ids).await?;
+    for coach in roster.iter_mut().flat_map(|team| &mut team.coaches) {
+        let name = coach.user.and_then(|user| names.get(&user));
+        if let Some(name) = name.filter(|_| coach.name.is_empty()) {
+            coach.name.clone_from(name);
+        }
+    }
+    Ok(roster)
+}
+
 /// The team of `teams` of each paired team of the calendar, by the calendar's
 /// name of it.
 pub async fn paired_teams(ctx: &Ctx) -> Result<HashMap<String, Team>, sqlx::Error> {
-    let roster = ctx.ask(Roster).await?;
+    let roster = roster(ctx).await?;
     let by_hand = repo::team_pairs(ctx.db()).await?.into_iter().collect();
     let names = events::teams(ctx.db(), None).await?;
     Ok(names
@@ -114,7 +133,7 @@ pub async fn calendar_teams(ctx: &Ctx, roster: &[Team]) -> Result<Vec<CalendarTe
 /// `GET /admin/teams`: the calendar's teams, and the teams to pair them with.
 pub async fn list(ctx: Ctx) -> Response {
     let listed = async {
-        let roster = ctx.ask(Roster).await?;
+        let roster = roster(&ctx).await?;
         let teams = calendar_teams(&ctx, &roster).await?;
         Ok::<_, sqlx::Error>((teams, roster))
     };

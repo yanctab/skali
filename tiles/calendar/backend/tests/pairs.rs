@@ -277,3 +277,27 @@ fn a_pair_by_hand_whose_team_is_gone_counts_as_unpaired_not_paired_by_name() {
         );
     });
 }
+
+#[test]
+fn a_coach_with_no_name_of_their_own_is_named_as_their_user() {
+    run(async {
+        // The id the next user of the app is given, which is asserted below
+        let kim = 4;
+        let mut red = team(7, "P12", &[""]);
+        red.coaches[0].user = Some(kim);
+        let (app, admin) = calendar(vec![red]).await;
+        assert_eq!(app.register_user("Kim Sample").await, kim);
+        games_of(&app, &admin, &["P12"]).await;
+        let games = app.get(&admin, "/games/clashes").await;
+        let named = json!(["Kim Sample"]);
+        assert_eq!(
+            (
+                listed(&app, &admin, "P12").await["coaches"].clone(),
+                games.body["coaches"].clone()
+            ),
+            (named.clone(), json!({ "P12": named })),
+            "{}",
+            games.body
+        );
+    });
+}

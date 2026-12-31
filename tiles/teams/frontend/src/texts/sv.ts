@@ -65,13 +65,15 @@ export const sv: typeof en = {
   forCoach: (name: string, team: string) => `för ledaren ${name} i ${team}`,
   userOfCoach: (name: string) => `Användare för ${name}`,
   user: "Användare",
-  chooseUser: "Välj en användare",
   chooseUserFirst: "Välj en användare i listan.",
   userOption: (name: string, status: string) => `${name} (${status})`,
   userRegistered: "Registrerad",
   userInvited: "Inbjuden",
   userActive: "Aktiv",
   userDisabled: "Inaktiverad",
+  userDetail: (status: string, added: string) => `${status}, tillagd ${added}`,
+  pickCoachHint:
+    "Välj en användare i listan för att koppla den. Ett annat namn sparas som bara ett namn.",
   registerUser: "Registrera som ny användare",
   registerHint: (name: string) =>
     `Finns ${name} inte i listan? Registrera då en ny användare, utan e-postadress och inloggning.`,
@@ -89,6 +91,17 @@ export const sv: typeof en = {
   userGone: "Användaren finns inte längre. Välj en annan.",
   coachHasUser: (team: string) => `Ledaren i ${team} har redan en användare.`,
   registerForbidden: "Bara en administratör kan registrera en användare.",
+  // The Lead teams tab
+  leadTeams: "Leda lag",
+  leadHint: "Välj en användare och kryssa i lagen som den leder.",
+  untickHint:
+    "När du kryssar ur ett lag tas användarens koppling till det bort. En ledare som bara finns som den här användaren tas bort från laget; en med ett eget namn står kvar.",
+  teamsOf: (name: string) => `Lag som ${name} leder`,
+  saveTeams: "Spara lagen",
+  noTeamsToLead: "Det finns inga lag att leda än. Lägg till ett på fliken Lag.",
+  teamsOfSaved: (name: string) => `Lagen för ${name} är sparade.`,
+  teamsOfUnsure: (name: string) =>
+    `Det kanske inte fungerade för ${name}. Ladda om sidan och kontrollera kryssen.`,
   // Frågorna innan något tas bort eller behålls
   deleteCoach: "Radera ledare",
   deletePractice: "Radera träning",
@@ -221,6 +234,13 @@ export const sv: typeof en = {
     "Deras ledare har tagits bort. Kontrollera lagets sida: klubben kan ha börjat skriva det på ett nytt sätt.",
   practicesLostHint:
     "Deras träningar har tagits bort. Kontrollera lagets sida: klubben kan ha börjat skriva det på ett nytt sätt.",
+  // The coaches that were not linked
+  notLinked: "Ledare utan koppling till en användare",
+  severalUsersHint:
+    "Flera användare har samma namn som en ledare här, så ingen kopplades. Koppla var och en på fliken Lag.",
+  noUserHint:
+    "En synkning kopplar en ledare när en användare har samma namn. Lägg till användaren, så kopplar nästa synkning.",
+  coachesNoUser: (count: number) => `${count} ledare vars namn ingen användare har`,
   // Raderna som inte lästes
   linesNotRead: "Rader som inte lästes",
   linesNotReadHint:

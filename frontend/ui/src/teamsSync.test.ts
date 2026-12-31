@@ -141,3 +141,21 @@ describe("earlier syncs", () => {
     );
   });
 });
+
+describe("the coaches a sync could not link", () => {
+  const not_linked = [
+    { team: "Youth Red", coach: "Bo Berg", why: "several_users" as const },
+    { team: "Youth Red", coach: "Cia Example", why: "no_user" as const },
+    { team: "Seniors", coach: "Kim Sample", why: "no_user" as const },
+  ];
+
+  it("are named, those with a name that several users have first", () => {
+    expect(text(card({ ...run, not_linked }))).toMatch(
+      /Coaches not linked to a user .*Bo Berg, Youth Red .*2 coaches whose name no user has .*Cia Example, Youth Red .*Kim Sample, Seniors/,
+    );
+  });
+
+  it("are not spoken of when there are none", () => {
+    expect(text(card({ ...run, not_linked: [] }))).not.toContain("not linked");
+  });
+});

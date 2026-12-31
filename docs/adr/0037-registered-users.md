@@ -106,6 +106,7 @@ ctx.users().register(name: &str) -> UserId
   the actor's permission itself**, before it shows any of the list. It works in routes, commands
   and the tick.
 - A tile stores the id only, never the name (ADR 0016, ADR 0022).
+- Users are listed with the date each was added (for telling same-name users apart).
 - **`register` is refused unless the one acting is an admin.** The route's own permission is checked
   too. The tick cannot register.
 - `register` is done on its own, not in the tile's transaction. If the tile then fails to store its

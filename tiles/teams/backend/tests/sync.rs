@@ -52,12 +52,23 @@ async fn club(list: &str) -> (Site, TestApp) {
     (site, app)
 }
 
+/// Whether a line of a report is about a coach's user.
+fn about_users(line: &str) -> bool {
+    let starts = [
+        "coach without user: ",
+        "linked: ",
+        "would link: ",
+        "not linked: ",
+    ];
+    starts.iter().any(|start| line.starts_with(start))
+}
+
 /// A sync's report, without the lines on coaches without a user, which have
 /// tests of their own.
 async fn sync(app: &TestApp) -> Result<String, String> {
     let said = app.command(ADMIN, &["sync"]).await?;
     let lines = said.lines();
-    let kept = lines.filter(|line| !line.starts_with("coach without user: "));
+    let kept = lines.filter(|line| !about_users(line));
     Ok(kept.collect::<Vec<_>>().join("\n"))
 }
 
@@ -187,7 +198,7 @@ fn a_new_name_or_group_updates_the_team_which_keeps_its_id() {
 async fn dry_run(app: &TestApp) -> String {
     let said = app.command(ADMIN, &["sync", "--dry-run"]).await.unwrap();
     let lines = said.lines();
-    let kept = lines.filter(|line| !line.starts_with("coach without user: "));
+    let kept = lines.filter(|line| !about_users(line));
     kept.collect::<Vec<_>>().join("\n")
 }
 
@@ -245,6 +256,10 @@ fn json_prints_the_result_as_json() {
                     "practices": [],
                     "unread": []
                 }],
+                "linked": [],
+                "not_linked": [
+                    { "team": "Youth Red", "coach": "Anna Example", "why": "no_user" }
+                ],
                 "without_coaches": [],
                 "lost_coaches": [],
                 "lost_practices": [],
@@ -1113,7 +1128,7 @@ fn a_dry_run_names_the_coaches_without_a_user_as_the_sync_then_does() {
         .execute(app.db())
         .await
         .unwrap();
-        // Bertil is new on the page, and so is the team B
+        // Bertil is new on the page, and so is the team B, whose Anna is linked
         let page = team_page(&["Coaches", "Anna Example", "Bertil Example"]);
         site.serve("/youth-red", 200, &page);
         let list = list_of(&[("/youth-red", "Youth Red"), ("/b", "B")]);
@@ -1124,7 +1139,6 @@ fn a_dry_run_names_the_coaches_without_a_user_as_the_sync_then_does() {
         let said = app.command(ADMIN, &["sync"]).await.unwrap();
         let named = [
             "coach without user: Youth Red Bertil Example",
-            "coach without user: B Anna Example",
             "coach without user: Walkers David Example",
         ];
         assert_eq!(
@@ -1137,7 +1151,6 @@ fn a_dry_run_names_the_coaches_without_a_user_as_the_sync_then_does() {
                 named.to_vec(),
                 json!([
                     { "team": "Youth Red", "coach": "Bertil Example" },
-                    { "team": "B", "coach": "Anna Example" },
                     { "team": "Walkers", "coach": "David Example" }
                 ]),
                 named.to_vec()

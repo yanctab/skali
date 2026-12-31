@@ -117,7 +117,7 @@ const admin = (id: number, over: Partial<AdminTeam> = {}): AdminTeam => ({
       manual: false,
       name: "Anna Example",
       role: "Tränare",
-      user: { id: 7, name: "Anna Example", status: "active" },
+      user: { id: 7, name: "Anna Example", status: "active", added: "2026-03-04T12:00:00Z" },
     },
   ],
   practices: [{ id: 20, manual: true, ...red.practices[0] }],

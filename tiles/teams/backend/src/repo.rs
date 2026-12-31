@@ -6,8 +6,9 @@ use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, PgConnection, PgPool, Row};
 use skali_module_api::{ListedUser, UserId};
 
-use crate::changes::Changes;
+use crate::changes::{Changes, Linked};
 use crate::coaches::{Coach, Reading};
+use crate::links::{name_key, Names, Why};
 use crate::list::Listed;
 use crate::practices::Practice;
 use crate::source::Source;
@@ -66,8 +67,15 @@ pub struct AdminTeam {
 pub struct LinkedCoach {
     #[serde(flatten)]
     pub coach: Coach,
+    /// It has no name of its own: `coach.name` is the user's, once
+    /// [`crate::api::all_teams`] has looked it up.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub from_user: bool,
     #[serde(skip)]
     pub user_id: Option<UserId>,
+    /// The link was taken away by hand.
+    #[serde(skip)]
+    pub unlinked: bool,
     /// The account behind `user_id`, once it is looked up.
     pub user: Option<ListedUser>,
 }
@@ -86,7 +94,7 @@ pub struct AdminEntry<T> {
 
 impl AdminTeam {
     /// What everyone with access sees of it.
-    fn shown(self) -> Team {
+    pub fn shown(self) -> Team {
         Team {
             name: self.name,
             group: self.group,
@@ -98,15 +106,6 @@ impl AdminTeam {
             practices: self.practices.into_iter().map(|one| one.entry).collect(),
         }
     }
-}
-
-/// The active teams, in the order of [`all`].
-pub async fn active(db: &PgPool) -> Result<Vec<Team>, sqlx::Error> {
-    let teams = all(db).await?.into_iter();
-    Ok(teams
-        .filter(|team| team.status == "active")
-        .map(AdminTeam::shown)
-        .collect())
 }
 
 /// Every team, the crawled ones in the order of the team list. A manual team
@@ -136,12 +135,13 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
     // Those added by hand after those of the page
     let mut coaches: HashMap<i64, Vec<AdminEntry<LinkedCoach>>> = HashMap::new();
     for row in sqlx::query(
-        "SELECT id, team_id, name, role, user_id, origin = 'manual' AS manual
+        "SELECT id, team_id, name, role, user_id, unlinked, origin = 'manual' AS manual
          FROM teams.coach ORDER BY manual, position, id",
     )
     .fetch_all(&mut *transaction)
     .await?
     {
+        let name: Option<String> = row.try_get("name")?;
         coaches
             .entry(row.try_get("team_id")?)
             .or_default()
@@ -149,11 +149,13 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
                 id: row.try_get("id")?,
                 manual: row.try_get("manual")?,
                 entry: LinkedCoach {
+                    from_user: name.is_none(),
                     coach: Coach {
-                        name: row.try_get("name")?,
+                        name: name.unwrap_or_default(),
                         role: row.try_get("role")?,
                     },
                     user_id: row.try_get("user_id")?,
+                    unlinked: row.try_get("unlinked")?,
                     user: None,
                 },
             });
@@ -444,7 +446,8 @@ pub async fn practised(db: &PgPool) -> Result<HashSet<String>, sqlx::Error> {
 }
 
 /// Stores the teams of the list, in its order, with what was read of each
-/// one's page and what the run changes. A team that is there keeps its `id`,
+/// one's page and what the run changes, and links the coaches it can to the
+/// users of `names`. Gives those it linked. A team that is there keeps its `id`,
 /// and a delisted one is active again. Those the run delists keep what they
 /// have, and so do the coaches and practices of one whose page was not read,
 /// and of one that was removed, also while the sync was going.
@@ -453,8 +456,9 @@ pub async fn store(
     run: i64,
     teams: &[Listed],
     pages: &[Option<Reading>],
-    changes: &Changes,
-) -> Result<(), sqlx::Error> {
+    changes: &mut Changes,
+    names: &Names,
+) -> Result<Vec<Linked>, sqlx::Error> {
     let mut transaction = db.begin().await?;
     let mut ids = HashMap::new();
     for ((position, team), page) in (0_i32..).zip(teams).zip(pages) {
@@ -510,11 +514,76 @@ pub async fn store(
             .execute(&mut *transaction)
             .await?;
     }
-    transaction.commit().await
+    let linked = link(&mut transaction, run, changes, names).await?;
+    transaction.commit().await?;
+    Ok(linked)
+}
+
+/// Links the coaches from the pages of the active teams that have no user and
+/// were not unlinked by hand, and keeps with the run the names it could not.
+async fn link(
+    db: &mut PgConnection,
+    run: i64,
+    changes: &mut Changes,
+    names: &Names,
+) -> Result<Vec<Linked>, sqlx::Error> {
+    let rows: Vec<(i64, i64, String, String)> = sqlx::query_as(
+        "SELECT c.id, t.id, t.name, c.name FROM teams.coach c
+         JOIN teams.team t ON t.id = c.team_id
+         WHERE c.origin = 'svenskalag' AND t.status = 'active'
+             AND c.user_id IS NULL AND NOT c.unlinked
+         ORDER BY t.position, t.id, c.position",
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    let coaches = rows.into_iter().map(|(id, team_id, team, coach)| Linked {
+        id,
+        team_id,
+        team,
+        coach,
+        user: None,
+        manual: false,
+        unlinked: false,
+    });
+    let mut coaches: Vec<Linked> = coaches.collect();
+    changes.link(&mut coaches, names);
+    let mut linked = Vec::new();
+    for coach in coaches {
+        if coach.user.is_none() {
+            continue;
+        }
+        // Not one that was linked or unlinked by hand just now
+        let done = sqlx::query(
+            "UPDATE teams.coach SET user_id = $2
+             WHERE id = $1 AND user_id IS NULL AND NOT unlinked",
+        )
+        .bind(coach.id)
+        .bind(coach.user)
+        .execute(&mut *db)
+        .await?;
+        if done.rows_affected() > 0 {
+            linked.push(coach);
+        }
+    }
+    for (position, one) in (0_i32..).zip(&changes.not_linked) {
+        sqlx::query(
+            "INSERT INTO teams.run_unlinked (run_id, team_id, position, name, several)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(run)
+        .bind(one.team_id)
+        .bind(position)
+        .bind(&one.coach)
+        .bind(one.why == Why::SeveralUsers)
+        .execute(&mut *db)
+        .await?;
+    }
+    Ok(linked)
 }
 
 /// Replaces the coaches that a team's page gave with those it gives now. One
-/// whose name is still there keeps their link to a user.
+/// whose name is still there keeps their link to a user, or that it was taken
+/// away by hand.
 async fn store_coaches(
     db: &mut PgConnection,
     team: i64,
@@ -522,27 +591,33 @@ async fn store_coaches(
 ) -> Result<(), sqlx::Error> {
     // What is returned is as the rows were when they went, so a link made
     // while the sync was going is kept too
-    let before: Vec<(String, Option<UserId>)> = sqlx::query_as(
+    let before: Vec<(String, Option<UserId>, bool)> = sqlx::query_as(
         "DELETE FROM teams.coach WHERE team_id = $1 AND origin = 'svenskalag'
-         RETURNING name, user_id",
+         RETURNING name, user_id, unlinked",
     )
     .bind(team)
     .fetch_all(&mut *db)
     .await?;
-    let links: HashMap<String, UserId> = before
+    let links: HashMap<String, (Option<UserId>, bool)> = before
         .into_iter()
-        .filter_map(|(name, user)| Some((name.to_lowercase(), user?)))
+        .map(|(name, user, unlinked)| (name_key(&name), (user, unlinked)))
         .collect();
     for (position, coach) in (0_i32..).zip(coaches) {
+        let (user, unlinked) = links
+            .get(&name_key(&coach.name))
+            .copied()
+            .unwrap_or_default();
         sqlx::query(
-            "INSERT INTO teams.coach (team_id, name, role, origin, position, user_id)
-             VALUES ($1, $2, $3, 'svenskalag', $4, $5)",
+            "INSERT INTO teams.coach
+                 (team_id, name, role, origin, position, user_id, unlinked)
+             VALUES ($1, $2, $3, 'svenskalag', $4, $5, $6)",
         )
         .bind(team)
         .bind(&coach.name)
         .bind(&coach.role)
         .bind(position)
-        .bind(links.get(&coach.name.to_lowercase()))
+        .bind(user)
+        .bind(unlinked)
         .execute(&mut *db)
         .await?;
     }
