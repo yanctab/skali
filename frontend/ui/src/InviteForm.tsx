@@ -63,7 +63,7 @@ export function InviteForm({ onAdded }: { onAdded: (link: NewLink | null) => voi
           </div>
           <Hint>{usersTexts.addHint}</Hint>
           <div>
-            <Button type="submit" disabled={waiting}>
+            <Button type="submit" aria-disabled={waiting}>
               {invites ? usersTexts.invite : usersTexts.register}
             </Button>
           </div>

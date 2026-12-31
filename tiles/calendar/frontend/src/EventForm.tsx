@@ -25,6 +25,8 @@ interface EventFormProps {
   cancel: () => void;
   /** Given for an event that is there: asks to delete it. */
   remove?: () => void;
+  /** The delete is under way: its button takes no press. */
+  removing?: boolean;
 }
 
 /**
@@ -49,6 +51,7 @@ export function EventForm({
   save,
   cancel,
   remove,
+  removing,
 }: EventFormProps) {
   const [fields, setFields] = useState(initial);
   const [message, setMessage] = useState<string | null>(null);
@@ -171,7 +174,7 @@ export function EventForm({
         <TextArea {...input("description")} />
       </FormField>
       <div className="flex items-center gap-2">
-        <Button type="submit" disabled={waiting}>
+        <Button type="submit" aria-disabled={waiting}>
           {submit}
         </Button>
         <Button variant="quiet" onClick={cancel}>
@@ -180,7 +183,7 @@ export function EventForm({
         {/* Away from the two that are used most */}
         {remove && (
           <span className="ml-auto">
-            <Button variant="quiet" onClick={remove}>
+            <Button variant="quiet" aria-disabled={removing} onClick={remove}>
               {calendarTexts.delete}
             </Button>
           </span>

@@ -102,7 +102,7 @@ export function McpSettingsView(props: McpSettingsViewProps) {
             />
           </FormField>
           <div>
-            <Button type="submit" disabled={waiting}>
+            <Button type="submit" aria-disabled={waiting}>
               {mcpTexts.saveLimit}
             </Button>
           </div>
@@ -127,7 +127,7 @@ export function McpSettingsView(props: McpSettingsViewProps) {
             />
           </FormField>
           <div>
-            <Button type="submit" disabled={waiting}>
+            <Button type="submit" aria-disabled={waiting}>
               {mcpTexts.save}
             </Button>
           </div>

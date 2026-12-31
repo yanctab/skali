@@ -51,16 +51,27 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   ref?: Ref<HTMLButtonElement>;
 };
 
+// A waiting button keeps the focus, so presses still reach it: they do nothing,
+// and a submit button's form is not sent, also not by Enter in one of its fields
+const ignore = (event: { preventDefault: () => void }) => event.preventDefault();
+
 export function Button({
   type = "button",
   variant = "primary",
   size,
   trailingIcon,
   children,
+  onClick,
   ...props
 }: ButtonProps) {
+  const waiting = props["aria-disabled"] === true || props["aria-disabled"] === "true";
   return (
-    <button type={type} className={buttonClass(variant, size)} {...props}>
+    <button
+      type={type}
+      className={buttonClass(variant, size)}
+      {...props}
+      onClick={waiting ? ignore : onClick}
+    >
       {/* One flex item, so that the words stay one run of text */}
       <span>{children}</span>
       {trailingIcon && (

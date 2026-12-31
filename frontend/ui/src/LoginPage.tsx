@@ -42,7 +42,7 @@ export function LoginPage() {
             <FormField label={loginTexts.password}>
               <TextInput name="password" type="password" autoComplete="current-password" required />
             </FormField>
-            <Button type="submit" disabled={waiting}>
+            <Button type="submit" aria-disabled={waiting}>
               {loginTexts.login}
             </Button>
           </form>

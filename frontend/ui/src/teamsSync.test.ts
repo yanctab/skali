@@ -61,10 +61,9 @@ describe("Sync now", () => {
     ["when no source is saved", false, false, "save the address of the team list"],
   ])("is off %s, and the page says why", (_, hasSource, running, why) => {
     const markup = start(hasSource, running);
-    expect([/<button[^>]* disabled=""/.test(markup), text(markup).includes(why)]).toEqual([
-      true,
-      true,
-    ]);
+    // `aria-disabled` while a sync runs, so that the button keeps the focus
+    const off = /<button[^>]* (disabled=""|aria-disabled="true")/.test(markup);
+    expect([off, text(markup).includes(why)]).toEqual([true, true]);
   });
 
   it("says each reason the server refuses in words of its own", () => {

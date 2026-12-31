@@ -69,7 +69,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
                   <TextInput name="text" defaultValue={greeting} />
                 </FormField>
               </div>
-              <Button type="submit" disabled={waiting}>
+              <Button type="submit" aria-disabled={waiting}>
                 {helloTexts.change}
               </Button>
             </form>

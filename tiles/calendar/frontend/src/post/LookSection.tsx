@@ -64,7 +64,7 @@ export function LookSection({ client, moduleId, background }: LookSectionProps) 
             </div>
             {refused && <Message>{calendarTexts.lookRefused}</Message>}
             {failed && <Message>{failed}</Message>}
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" aria-disabled={saving}>
               {calendarTexts.saveLook}
             </Button>
             {saved && <LookSaved sample={saved.sample} />}

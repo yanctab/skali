@@ -8,6 +8,8 @@ import {
   Message,
   Panel,
   SectionTitle,
+  focusWhenGone,
+  rowsBeside,
 } from "@skali/kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SourceForm, type Source } from "./SourceForm";
@@ -30,6 +32,15 @@ export function SourcesTab({ client, moduleId }: TabProps) {
   const [sources, setSources] = useState<StoredSource[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [adding, setAdding] = useState(false);
+  // A new source's form goes when it is saved: its button takes the focus back
+  const added = useRef(false);
+  const adder = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (adding || !added.current) return;
+    added.current = false;
+    adder.current?.querySelector("button")?.focus();
+  }, [adding]);
 
   const load = useCallback(
     () =>
@@ -69,25 +80,29 @@ export function SourcesTab({ client, moduleId }: TabProps) {
           }}
         />
       )}
-      {adding ? (
-        <Panel>
-          <SectionTitle as="h2" icon={<CalendarDays size={20} />}>
-            {calendarTexts.newSource}
-          </SectionTitle>
-          <SourceForm
-            source={null}
-            save={async (source) => {
-              await save(source);
-              setAdding(false);
-            }}
-            cancel={() => setAdding(false)}
-          />
-        </Panel>
-      ) : (
-        <div>
-          <Button onClick={() => setAdding(true)}>{calendarTexts.addSource}</Button>
-        </div>
-      )}
+      {/* Where the focus goes when the last source is deleted */}
+      <div data-new-source>
+        {adding ? (
+          <Panel>
+            <SectionTitle as="h2" icon={<CalendarDays size={20} />}>
+              {calendarTexts.newSource}
+            </SectionTitle>
+            <SourceForm
+              source={null}
+              save={async (source) => {
+                await save(source);
+                added.current = true;
+                setAdding(false);
+              }}
+              cancel={() => setAdding(false)}
+            />
+          </Panel>
+        ) : (
+          <div ref={adder}>
+            <Button onClick={() => setAdding(true)}>{calendarTexts.addSource}</Button>
+          </div>
+        )}
+      </div>
       {failed && <Message>{calendarTexts.sourcesUnread}</Message>}
     </div>
   );
@@ -100,17 +115,19 @@ interface ListProps {
 }
 
 export function SourceList({ sources, save, remove }: ListProps) {
+  if (sources.length === 0) return null;
   return (
-    <>
+    <ul className="flex flex-col gap-4">
       {sources.map((source) => (
-        <SourceCard
-          key={source.id}
-          source={source}
-          save={(changed) => save(changed, source.id)}
-          remove={() => remove(source.id)}
-        />
+        <li key={source.id} tabIndex={-1}>
+          <SourceCard
+            source={source}
+            save={(changed) => save(changed, source.id)}
+            remove={() => remove(source.id)}
+          />
+        </li>
       ))}
-    </>
+    </ul>
   );
 }
 
@@ -130,30 +147,40 @@ interface CardProps {
 
 function SourceCard({ source, save, remove }: CardProps) {
   const [editing, setEditing] = useState(false);
-  const [asking, setAsking] = useState(false);
+  // The Delete button while the question is open
+  const [asking, setAsking] = useState<HTMLElement | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const buttons = useRef<HTMLDivElement>(null);
-  // The form and the question take the focus and do not give it back
+  // The form takes the focus and does not give it back
   const refocus = useRef(false);
 
   useEffect(() => {
-    if (editing || asking || !refocus.current) return;
+    if (editing || !refocus.current) return;
     refocus.current = false;
     buttons.current?.querySelector("button")?.focus();
-  }, [editing, asking]);
+  }, [editing]);
 
   function close() {
     refocus.current = true;
     setEditing(false);
   }
 
-  async function confirm() {
-    setAsking(false);
+  async function confirm(from: HTMLElement) {
+    // The card goes: to the next source, the one before, or the new one's place
+    const beside = rowsBeside(from);
+    focusWhenGone(from, () => [
+      ...beside,
+      document.querySelector("[data-new-source] :is(input, button)"),
+    ]);
+    setAsking(null);
     setMessage(null);
+    setRemoving(true);
     try {
       await remove();
     } catch (error) {
       setMessage(notDeleted(error));
+      setRemoving(false);
     }
   }
 
@@ -178,10 +205,8 @@ function SourceCard({ source, save, remove }: CardProps) {
             <Button
               variant="quiet"
               size="sm"
-              onClick={() => {
-                refocus.current = true;
-                setAsking(true);
-              }}
+              aria-disabled={removing}
+              onClick={(event) => setAsking(event.currentTarget)}
             >
               {calendarTexts.delete}
               <span className="sr-only"> {source.name}</span>
@@ -204,8 +229,8 @@ function SourceCard({ source, save, remove }: CardProps) {
         <ConfirmDialog
           destructive
           confirmLabel={calendarTexts.deleteSource}
-          onConfirm={confirm}
-          onCancel={() => setAsking(false)}
+          onConfirm={() => void confirm(asking)}
+          onCancel={() => setAsking(null)}
         >
           {calendarTexts.askDeleteSource(source.name, source.events)}
         </ConfirmDialog>

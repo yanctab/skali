@@ -1,4 +1,4 @@
-import { test as base } from "@playwright/test";
+import { test as base, type Page } from "@playwright/test";
 
 export { expect, type Page } from "@playwright/test";
 
@@ -20,3 +20,12 @@ export const test = base.extend({
     await context.unrouteAll({ behavior: "ignoreErrors" });
   },
 });
+
+/** Logs in as the admin of `skali seed`, from the panel. */
+export async function logIn(page: Page) {
+  await page.goto("/");
+  await page.getByRole("banner").getByRole("link", { name: "Log in" }).click();
+  await page.getByLabel("Email").fill("admin@example.org");
+  await page.getByLabel("Password").fill("admin-seed-password");
+  await page.getByRole("button", { name: "Log in" }).click();
+}

@@ -158,9 +158,25 @@ A month writes none, so that its days stay low, and has no key for it.
 ## Buttons
 
 `Button` is `type="button"` unless told otherwise: give a form's button
-`type="submit"`. While it waits, `disabled` or `aria-disabled` give it the
-same look; `aria-disabled` keeps the keyboard focus on it, and you must then
-ignore its clicks.
+`type="submit"`.
+
+While a change is saved, give the button that waits `aria-disabled`, not
+`disabled`: `disabled` takes the keyboard focus off it. It looks the same, a
+screen reader says it is unavailable, and it takes no press, so that neither it
+nor Enter in a field of its form sends anything. The page adds no guard of its
+own for that. A file field, `<TextInput type="file">`, waits the same way: it
+opens no dialog and takes no dropped file. `disabled` is for what cannot be used
+for another reason, such as Sync now before an address is saved.
+
+Where a change takes away what has the focus, the button itself, its row or its
+form, say before the change where the focus goes:
+
+| Export                         | Use when                                                                                                                                                  |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `focusWhenGone(from, instead)` | A change may take `from` off the page. Once it is gone, the focus goes to the first of `instead()` still there, unless it has gone elsewhere.             |
+| `rowsBeside(from)`             | The row of a list is removed: the rows after and before it, for `instead()`. Give the rows `tabIndex={-1}`, so that nothing is pressed by a second Enter. |
+
+`ConfirmDialog` gives the focus back to what had it when it closes.
 
 A button is round and flat: under the pointer its fill or tint changes and,
 except for `ghost` and `quiet`, it lifts. In `md` and `lg` it is at least a

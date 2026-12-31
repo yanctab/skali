@@ -126,7 +126,7 @@ export function MailSchedule({ stored, save }: Props) {
       </div>
       {refused && <Message>{calendarTexts.subjectRefused}</Message>}
       {failed && <Message>{calendarTexts.weeklyMailNotSaved}</Message>}
-      <Button type="submit" disabled={saving}>
+      <Button type="submit" aria-disabled={saving}>
         {calendarTexts.saveWeeklyMail}
       </Button>
       <p role="status" className={said ? "" : "sr-only"}>

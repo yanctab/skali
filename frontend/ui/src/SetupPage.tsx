@@ -1,6 +1,15 @@
 import { ApiError } from "@skali/client";
-import { Button, FormField, Message, PageLayout, Panel, SectionTitle, TextInput } from "@skali/kit";
-import { useState, type FormEvent } from "react";
+import {
+  Button,
+  FormField,
+  Message,
+  PageLayout,
+  Panel,
+  SectionTitle,
+  TextInput,
+  focusWhenGone,
+} from "@skali/kit";
+import { useRef, useState, type FormEvent } from "react";
 import { useLocation } from "react-router";
 import { client } from "./client";
 import { deadLink, setRefusal } from "./passwordRefusals";
@@ -13,12 +22,15 @@ function SetPassword({ secret }: { secret: string }) {
   const [dead, setDead] = useState(secret === "" ? loginTexts.linkUnknown : undefined);
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
+  // What takes the place of the form, and the focus with it
+  const after = useRef<HTMLDivElement>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     setMessage(null);
     setWaiting(true);
+    focusWhenGone(event.currentTarget, () => [after.current]);
     try {
       await client.redeemLink(secret, String(form.get("password")));
       setDone(true);
@@ -32,14 +44,18 @@ function SetPassword({ secret }: { secret: string }) {
 
   if (done) {
     return (
-      <>
+      <div ref={after} tabIndex={-1} className="flex flex-col items-start gap-4">
         <p role="status">{loginTexts.passwordSet}</p>
         <RouteArrowLink to="/login">{loginTexts.login}</RouteArrowLink>
-      </>
+      </div>
     );
   }
   if (dead) {
-    return <Message>{dead}</Message>;
+    return (
+      <div ref={after} tabIndex={-1}>
+        <Message>{dead}</Message>
+      </div>
+    );
   }
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
@@ -47,7 +63,7 @@ function SetPassword({ secret }: { secret: string }) {
       <FormField label={loginTexts.newPassword}>
         <TextInput name="password" type="password" autoComplete="new-password" required />
       </FormField>
-      <Button type="submit" disabled={waiting}>
+      <Button type="submit" aria-disabled={waiting}>
         {loginTexts.setPassword}
       </Button>
     </form>

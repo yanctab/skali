@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { buttonClass } from "./Button";
+import { describe, expect, it, vi } from "vitest";
+import { Button, buttonClass } from "./Button";
 
 const variants = ["accent", "primary", "secondary", "outline", "ghost", "quiet", "danger"] as const;
 
@@ -56,5 +56,19 @@ describe("buttonClass", () => {
       expect(classes.filter((name) => /(shadow|after):?/.test(name))).toEqual([]);
     }
     expect(buttonClass("accent")).toContain("hover:bg-accent-hover");
+  });
+});
+
+describe("Button", () => {
+  // A press is a click, also by Enter or Space, and a submit button's click is
+  // what sends its form
+  it.each([true, "true"] as const)("does nothing when pressed while aria-disabled=%s", (off) => {
+    const onClick = vi.fn();
+    const preventDefault = vi.fn();
+    const button = Button({ type: "submit", "aria-disabled": off, onClick, children: "Save" });
+
+    button.props.onClick({ preventDefault });
+
+    expect([onClick.mock.calls.length, preventDefault.mock.calls.length]).toEqual([0, 1]);
   });
 });

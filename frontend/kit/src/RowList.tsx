@@ -33,6 +33,8 @@ interface RowProps {
    * must be `relative`, to stay on top.
    */
   onOpen?: () => void;
+  /** The focus may be put on the row itself, such as when the one beside it is removed. */
+  focusTarget?: boolean;
 }
 
 /**
@@ -67,11 +69,13 @@ function narrowColons(node: ReactNode): ReactNode {
 /** One row of a `RowList`. */
 export function Row(props: RowProps) {
   const { lead, title, clash, request, colour, marks, children, struck = false, onOpen } = props;
+  const { focusTarget = false } = props;
   const off = struck ? "line-through text-muted" : "";
   const ink = struck ? off : "text-primary-ink";
   return (
     // An outlined row keeps its room also first and last, for the line round it
     <li
+      tabIndex={focusTarget ? -1 : undefined}
       className={`flex gap-3.5 py-3.5 ${request ? "" : "first:pt-0 last:pb-0"} ${onOpen || request ? "relative" : ""}`}
     >
       {request && (

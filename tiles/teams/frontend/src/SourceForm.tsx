@@ -177,7 +177,7 @@ export function SourceForm({ source, save, crawledTeams }: SourceFormProps) {
 
       {message && <Message>{message}</Message>}
       <div className="flex items-center gap-4">
-        <Button type="submit" disabled={waiting}>
+        <Button type="submit" aria-disabled={waiting}>
           {teamsTexts.saveSettings}
         </Button>
         {/* There from the start, so that a screen reader hears it fill */}

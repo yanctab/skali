@@ -109,7 +109,7 @@ export function SourceForm({ source, save, cancel }: SourceFormProps) {
         onChange={(event) => setForm({ ...form, syncDaily: event.target.checked })}
       />
       <div className="flex items-center gap-2">
-        <Button type="submit" disabled={waiting}>
+        <Button type="submit" aria-disabled={waiting}>
           {source ? calendarTexts.saveSource : calendarTexts.addSource}
         </Button>
         {cancel && (
