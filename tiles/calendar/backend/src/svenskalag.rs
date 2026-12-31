@@ -6,7 +6,7 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, TimeZone}
 use chrono_tz::Tz;
 
 use crate::ical::{Event as Read, When};
-use crate::source::{Event, Feed, Kind, Reason, Skipped, Status, Svenskalag};
+use crate::source::{Event, Feed, GameMark, Kind, Reason, Skipped, Status, Svenskalag};
 
 /// The events that start on `from` or later.
 pub fn events(read: &[Read], settings: &Svenskalag, timezone: Tz, from: NaiveDate) -> Feed {
@@ -66,7 +66,12 @@ pub fn events(read: &[Read], settings: &Svenskalag, timezone: Tz, from: NaiveDat
         let gathers_at = gathering(&event.description)
             .and_then(|time| local(date.and_time(time), timezone))
             .unwrap_or(start);
-        let (home, away, series) = sides(before);
+        let (mut home, mut away, series) = sides(before);
+        let mut game_mark = None;
+        if let Some((left, right)) = two_sides(before).filter(|_| kind == Kind::Event) {
+            (home, away) = (Some(left), Some(right));
+            game_mark = Some(GameMark::Maybe);
+        }
         found.events.push(Event {
             source_ref: event.uid.clone(),
             kind,
@@ -78,6 +83,7 @@ pub fn events(read: &[Read], settings: &Svenskalag, timezone: Tz, from: NaiveDat
             home,
             away,
             series,
+            game_mark,
             title: before.to_string(),
             starts_at: start,
             ends_at,
@@ -175,6 +181,14 @@ fn sides(title: &str) -> Sides {
         away.and_then(text),
         series.and_then(text),
     )
+}
+
+/// The two sides of a title of the form `A - B`, which may name a game.
+fn two_sides(title: &str) -> Option<(String, String)> {
+    let (left, right) = title.split_once(" - ")?;
+    let (left, right) = (left.trim(), right.trim());
+    let both = !left.is_empty() && !right.is_empty();
+    both.then(|| (left.to_string(), right.to_string()))
 }
 
 /// Parts a text that ends with `(...)` from what the last pair holds, which

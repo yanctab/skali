@@ -479,6 +479,21 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       setRefused(null);
       setDeleting(event);
     },
+    async onMark({ id }, game) {
+      setRefused(null);
+      try {
+        const path = `/events/${id}/game`;
+        const marked = await client.putModule<CalendarEvent>(moduleId, path, { game });
+        // The buttons are gone with the tag, and had the focus
+        setFocusFacts(true);
+        setDetails((now) => (now?.id === id ? marked : now));
+      } catch (error) {
+        // The message is on the page, under the details
+        closeDetails();
+        setRefused(refusal(error));
+      }
+      setChanged((count) => count + 1);
+    },
   };
 
   // The form opens in the pane. A delete closes the details first, and the

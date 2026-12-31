@@ -11,7 +11,7 @@ use skali_module_api::sqlx::{
 use skali_module_api::UserId;
 
 use crate::saved::SavedFilter;
-use crate::source::{Event, Kind, Skipped, Source, SourceRecord, Status};
+use crate::source::{Event, GameMark, Kind, Skipped, Source, SourceRecord, Status};
 use crate::sync::{By, Counts, Outcome, Run};
 
 const SOURCE_COLUMNS: &str = "id, name, kind, settings, sync_daily,
@@ -172,6 +172,12 @@ pub async fn imported_events(
                 home: row.try_get("home")?,
                 away: row.try_get("away")?,
                 series: row.try_get("series")?,
+                game_mark: match row.try_get::<Option<&str>, _>("game_mark")? {
+                    Some("maybe") => Some(GameMark::Maybe),
+                    Some("game") => Some(GameMark::Game),
+                    Some("not_game") => Some(GameMark::NotGame),
+                    _ => None,
+                },
                 starts_at: time("starts_at")?,
                 ends_at: time("ends_at")?,
                 all_day: row.try_get("all_day")?,
@@ -187,6 +193,15 @@ pub async fn imported_events(
         .collect()
 }
 
+/// Keeps others from changing a source's events until the transaction ends.
+pub async fn lock_events(db: &mut PgConnection, source_id: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT id FROM calendar.event WHERE source_id = $1 FOR UPDATE")
+        .bind(source_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Stores an event the source did not have.
 pub async fn insert_event(
     db: &mut PgConnection,
@@ -197,9 +212,9 @@ pub async fn insert_event(
 ) -> Result<(), sqlx::Error> {
     let query = sqlx::query(
         "INSERT INTO calendar.event (kind, status, team, title, home, away, series, starts_at,
-             ends_at, all_day, gathers_at, venue, description, source_ref, synced_at, origin,
-             source_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+             ends_at, all_day, gathers_at, venue, description, source_ref, synced_at, game_mark,
+             origin, source_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
     );
     write_event(query, event, now)
         .bind(origin)
@@ -274,6 +289,26 @@ pub async fn delete_manual_event(db: &PgPool, id: i64) -> Result<bool, sqlx::Err
     Ok(done.rows_affected() > 0)
 }
 
+/// Marks the tagged event with that id; false when there is none. A game is a
+/// cup with no series, between the two sides that are stored of it.
+pub async fn mark_game(db: &PgPool, id: i64, game: bool) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE calendar.event SET
+             kind = CASE WHEN $2 THEN 'cup' ELSE 'event' END,
+             home = CASE WHEN $2 THEN home END,
+             away = CASE WHEN $2 THEN away END,
+             series = NULL,
+             game_mark = CASE WHEN $2 THEN 'game' ELSE 'not_game' END,
+             updated_at = now()
+         WHERE id = $1 AND game_mark = 'maybe'",
+    )
+    .bind(id)
+    .bind(game)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
 /// Replaces what is stored of the event with that id.
 pub async fn update_event(
     db: &mut PgConnection,
@@ -285,8 +320,8 @@ pub async fn update_event(
         "UPDATE calendar.event SET kind = $1, status = $2, team = $3, title = $4, home = $5,
              away = $6, series = $7, starts_at = $8, ends_at = $9, all_day = $10,
              gathers_at = $11, venue = $12, description = $13, source_ref = $14,
-             synced_at = $15, updated_at = now()
-         WHERE id = $16",
+             synced_at = $15, game_mark = $16, updated_at = now()
+         WHERE id = $17",
     );
     write_event(query, event, now).bind(id).execute(db).await?;
     Ok(())
@@ -308,7 +343,7 @@ pub async fn touch_events(
 
 type Query<'q> = sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>;
 
-/// The values of an event, as `$1` to `$15`.
+/// The values of an event, as `$1` to `$16`.
 fn write_event<'q>(query: Query<'q>, event: &'q Event, now: DateTime<Utc>) -> Query<'q> {
     query
         .bind(event.kind.as_str())
@@ -326,6 +361,7 @@ fn write_event<'q>(query: Query<'q>, event: &'q Event, now: DateTime<Utc>) -> Qu
         .bind(&event.description)
         .bind(&event.source_ref)
         .bind(now)
+        .bind(event.game_mark.map(GameMark::as_str))
 }
 
 pub async fn delete_events(db: &mut PgConnection, ids: &[i64]) -> Result<(), sqlx::Error> {

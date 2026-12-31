@@ -20,6 +20,8 @@ export interface CalendarEvent {
   home: string | null;
   away: string | null;
   series: string | null;
+  /** Tagged "may be a game": the title has two sides and nobody has said. */
+  maybe_game?: boolean;
   title: string;
   // Local times of the club's timezone, as `2027-08-16T10:00:00+02:00`: they
   // are shown as written, not in the reader's timezone
@@ -100,9 +102,14 @@ export const suggestions = (clashes: Clashes): GameNotes =>
     ),
   );
 
-/** What a game is called by: its two sides, where both are told. */
-export const gameTitle = ({ home, away, title }: Pick<CalendarEvent, "home" | "away" | "title">) =>
-  home && away ? `${home} – ${away}` : title;
+/**
+ * What a game is called by: its two sides, where both are told. An event that
+ * may be one keeps its title until somebody says it is.
+ */
+export const gameTitle = (event: Pick<CalendarEvent, "home" | "away" | "title" | "maybe_game">) => {
+  const { home, away, title, maybe_game } = event;
+  return home && away && !maybe_game ? `${home} – ${away}` : title;
+};
 
 export const day = (time: string) => time.slice(0, 10);
 export const clock = (time: string) => time.slice(11, 16);

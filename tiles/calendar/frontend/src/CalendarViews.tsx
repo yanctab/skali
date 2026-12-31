@@ -65,12 +65,21 @@ function gridEvent(
   colours?: TeamColours,
   marks?: ClashMarks,
   notes?: GameNotes,
+  /** The reader may answer the tag "may be a game". */
+  marking = false,
 ): GridEvent {
   return {
     onOpen: onOpen && (() => onOpen(event)),
     id: event.id,
     title: gameTitle(event),
-    detail: [event.team, withVenue && event.venue, notes?.[event.id]].filter(Boolean).join(", "),
+    detail: [
+      marking && event.maybe_game && calendarTexts.maybeGame,
+      event.team,
+      withVenue && event.venue,
+      notes?.[event.id],
+    ]
+      .filter(Boolean)
+      .join(", "),
     startsAt: event.starts_at,
     endsAt: event.ends_at,
     allDay: event.all_day,
@@ -159,7 +168,7 @@ function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
         <TimeGrid
           days={daysOf(view, date)}
           events={(events ?? []).map((event) =>
-            gridEvent(event, view === "day", onOpen, colours, marks, notes),
+            gridEvent(event, view === "day", onOpen, colours, marks, notes, !!changes),
           )}
           today={now}
           onPickTime={changes?.onAdd}

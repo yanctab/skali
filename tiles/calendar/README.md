@@ -77,7 +77,7 @@ user and group that held a grant of `calendar-admin` then, so that they keep the
 | `calendar.games.read` | read the matches and cups, and their seasons and team names | public | `games` |
 | `calendar.games.reschedule` | ask for a new time of a game: keep drafts and check suggestions. The caller must also be linked to a coach of one of the game's teams, or be an admin ([asking for a new time](#asking-for-a-new-time)) | logged in | `games` |
 | `calendar.games.handle` | be picked to receive the requests for new game times | logged in | `games-handle` |
-| `calendar.edit` | add, edit and delete manual events | logged in | `calendar-edit` |
+| `calendar.edit` | add, edit and delete manual events, and mark an event that [may be a game](#may-be-a-game) | logged in | `calendar-edit` |
 | `calendar.sync` | list the sources and sync them | logged in | `calendar-sync` |
 | `calendar.runs.read` | read a source's settings without the calendar address, and its run log | logged in | `calendar-sync` |
 | `calendar.configure` | list, add, change and delete sources | logged in | `calendar-admin` |
@@ -134,7 +134,7 @@ Schema `calendar`:
 | Table | Columns |
 |---|---|
 | `source` | `id`, `name` (unique), `kind` (`svenskalag`), `settings` (`jsonb`: `url`, `team_suffix`, `cup_words`, `practice_words`), `sync_daily` (true unless set), `created_at`, `updated_at` |
-| `event` | `id` (stays while the source's uid does), `origin` (`svenskalag` or `manual`), `source_id` (empty for `manual`; deleted with the source), `source_ref` (the uid; empty for `manual`; unique per source), `kind` (`match`, `cup`, `practice` or `event`), `status` (`scheduled` or `cancelled`), `team` (empty for a club event), `title`, `home`, `away`, `series`, `starts_at`, `ends_at`, `all_day`, `gathers_at`, `venue`, `description`, `created_by` (the user's id, of a `manual` event only, ADR 0016), `synced_at` (empty for `manual`), `created_at`, `updated_at` |
+| `event` | `id` (stays while the source's uid does), `origin` (`svenskalag` or `manual`), `source_id` (empty for `manual`; deleted with the source), `source_ref` (the uid; empty for `manual`; unique per source), `kind` (`match`, `cup`, `practice` or `event`), `status` (`scheduled` or `cancelled`), `team` (empty for a club event), `title`, `home`, `away`, `series`, `starts_at`, `ends_at`, `all_day`, `gathers_at`, `venue`, `description`, `created_by` (the user's id, of a `manual` event only, ADR 0016), `synced_at` (empty for `manual`), `game_mark` ([may be a game](#may-be-a-game): `maybe`, `game` or `not_game`, else empty), `created_at`, `updated_at` |
 | `saved_filter` | `user_id` (the id only, ADR 0016), `tile_id`, `filter` (`jsonb`, see [The calendar page](#the-calendar-page)), `updated_at`; one row per user and tile |
 | `post_image` | `kind` (`background` or `sample`), `bytes`, `content_type`, `size`, `updated_at`; one row per kind |
 | `post_settings` | the settings of the weekend post, at most one row (`id` is 1): `home_venues` (names), `post_template`, `line_template`, `day_template` (each empty until saved, which means the default), `look` (`jsonb`, see [The look](#the-look); empty until saved), `updated_at` |
@@ -178,7 +178,8 @@ the recipient's id as target and no details, so no address.
 
 Whoever holds `calendar.edit` adds, edits and deletes events by hand, on the pages of the calendar
 or with `skali calendar event`; the route and the command of each action call the same function.
-Anyone with the permission may change any manual event. Imported events are read-only. An event
+Anyone with the permission may change any manual event. Imported events are read-only, but for
+the answer to [may be a game](#may-be-a-game). An event
 added by hand is `scheduled` and never all day.
 
 | Field | Holds |
@@ -237,7 +238,7 @@ The words of the footer were not written down. It is taken to start at the first
 | kind | the first that holds: `cup` when the title contains a cup word; `match` when it starts with `Match`; `practice` when it contains a practice word; else `event`. Words are found ignoring case, so "Träningsmatch" and "Ingen träning …" are practices |
 | team | the text after the last `//` in the title, without the team suffix at its end, nor the hyphen that joins them. An empty team, or a title without `//`, is a club event |
 | title | the text before that `//` |
-| home, away, series | a title `Match: A - B (series)` |
+| home, away, series | a title `Match: A - B (series)`; of an event that [may be a game](#may-be-a-game), its two sides |
 | status | `cancelled` for `STATUS:CANCELLED`, else `scheduled` |
 | start, end | times ending in `Z` are UTC, all others are in [the club's timezone](#the-clubs-timezone), whatever zone they name. `VALUE=DATE` is all day. A missing end, or one before the start, is an hour after the start, or a day for an all-day event |
 | gathering | `Samling: kl HH:MM` or `Samling: <place>, kl HH:MM` in the first line of the description, on the day of the event; else the start |
@@ -252,6 +253,27 @@ that the clock skips is read an hour later, and one that occurs twice as the fir
 Links are left out of titles, venues and descriptions, as the feed can hold its own address.
 Descriptions are free text of many people: they are stored, and never written to a log or printed.
 A feed that is cut off or not UTF-8 is refused.
+
+### May be a game
+
+When it is unclear what an event is, skali does not guess. An event is tagged **may be a game**
+when its title, without the team after `//`, has the form `A - B` (two sides that are not empty,
+parted at the first ` - `) and the rules above read it as `event`, not as `match`, `cup` or
+`practice`. It is stored as `event` with `A` as `home` and `B` as `away`, which are not shown as
+teams while the tag is there, and it is not among the games or in the weekend post. Events added in
+skali are never tagged.
+
+Who has `calendar.edit` sees the tag in the club calendar and the team calendar, and answers it in
+the event's details:
+
+- **Mark as game**: it becomes a `cup` with no series, `A` at home against `B`. It is then in the
+  game schedule, and at a home venue in the weekend post.
+- **Not a game**: the tag and the two sides go, and it stays an `event`.
+
+The mark cannot be undone. A sync keeps it, kind and sides, for as long as the title is the same;
+an event with a changed title is read anew. Events stored before there was a tag are tagged by the
+next sync that reads them from the feed, and keep their ids; events from before the sync window
+are not read again, and stay as they are.
 
 ## Fetching
 
@@ -346,7 +368,8 @@ A run is `{"id", "trigger", "started_at", "finished_at", "result", "added", "upd
 | `GET /timezone` | `calendar.read` | `200 {"timezone"}`: the zone the calendar tells times in (skali's), by which a page knows what day it is |
 
 An event is `{"id", "origin", "kind", "status", "team", "home", "away", "series", "title",
-"starts_at", "ends_at", "all_day", "gathers_at", "venue"}`, its times in the club's timezone. The
+"starts_at", "ends_at", "all_day", "gathers_at", "venue"}`, its times in the club's timezone, and
+`"maybe_game": true` while it is tagged [may be a game](#may-be-a-game). The
 description is not given: it is free text of many people, and is read one event at a time.
 
 | Route | Permission | Answers |
@@ -377,6 +400,7 @@ A parameter that cannot be read is `400` with `date_invalid`, `season_invalid`, 
 | `GET /events/{id}` | `calendar.edit` | `200` with the same, of a manual event; the form reads it for the description |
 | `PUT /events/{id}` with all the fields | `calendar.edit` | replaces the event: `200` with it |
 | `DELETE /events/{id}` | `calendar.edit` | `204` |
+| `PUT /events/{id}/game` with `{"game": true}` | `calendar.edit` | marks an event that [may be a game](#may-be-a-game): `200` with it as [`GET /events`](#reading-events) gives it, and `calendar.event.marked` in the audit log, with `game` as detail. `404 {"reason": "event_unknown"}`; `409 {"reason": "not_tagged"}` for one that is not tagged, such as one marked already; `400 {"reason": "mark_invalid"}` |
 
 They refuse with `400 {"reason": "title_empty"}`, `"time_invalid"`, `"end_before_start"` or
 `"event_invalid"` (not of this shape), `404 {"reason": "event_unknown"}` and, for an

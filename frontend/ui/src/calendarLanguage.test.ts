@@ -100,7 +100,7 @@ const events: CalendarEvent[] = [
 
 const client = { readModule: () => new Promise<never>(() => {}), me: async () => null };
 const nothing = () => {};
-const changes = { onAdd: nothing, onEdit: nothing, onDelete: nothing };
+const changes = { onAdd: nothing, onEdit: nothing, onDelete: nothing, onMark: async () => {} };
 const page = { client, moduleId: "calendar", tileId: "calendar" } as never;
 
 const list = (noun: "events" | "games") =>

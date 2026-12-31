@@ -391,6 +391,7 @@ fn stored(ctx: &Ctx, row: PgRow) -> Result<Stored, sqlx::Error> {
             home: row.try_get("home")?,
             away: row.try_get("away")?,
             series: row.try_get("series")?,
+            maybe_game: false,
             title: row.try_get("title")?,
             starts_at: time("starts_at")?,
             ends_at: time("ends_at")?,

@@ -144,6 +144,7 @@ function EventRow({ event, colour, clash, note, changes, onOpen }: EventRowProps
           {cancelled && <Badge tone="danger">{calendarTexts.cancelled}</Badge>}
           {event.team && <Badge>{event.team}</Badge>}
           <Badge>{kindName(event.kind)}</Badge>
+          {changes && event.maybe_game && <Badge tone="accent">{calendarTexts.maybeGame}</Badge>}
           {event.origin === "manual" && <Badge>{calendarTexts.addedInSkali}</Badge>}
         </>
       }

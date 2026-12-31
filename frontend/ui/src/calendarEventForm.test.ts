@@ -36,7 +36,7 @@ const imported: CalendarEvent = {
 };
 const added: CalendarEvent = { ...imported, id: 2, origin: "manual", title: "Added practice" };
 
-const changes = { onAdd() {}, onEdit() {}, onDelete() {} };
+const changes = { onAdd() {}, onEdit() {}, onDelete() {}, async onMark() {} };
 
 /** The names of the buttons that change an event, as a view has them. */
 function buttons(view: (typeof views)[number], holder: boolean): string[] {
