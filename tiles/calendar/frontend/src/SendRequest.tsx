@@ -1,6 +1,6 @@
 import { ApiError } from "@skali/client";
-import { Button, Hint, Message, Panel, type TilePageProps } from "@skali/kit";
-import { useState } from "react";
+import { Button, Hint, Message, Panel, focusWhenGone, type TilePageProps } from "@skali/kit";
+import { useRef, useState } from "react";
 import { RemoveQuestion, SuggestionVerdict } from "./AskForNewTime";
 import { DraftList } from "./DraftList";
 import { removeDraft, type Draft, type Verdict } from "./requests";
@@ -94,8 +94,10 @@ export function ToAsk({ client, moduleId, drafts, onOpen, onChanged }: ToAskProp
   // A draft that has been removed elsewhere since is no longer in the way
   const inTheWay = blocked.filter((one) => drafts.some((draft) => draft.id === one.id));
   const sent = sentTo === null ? "" : calendarTexts.requestSent(sentTo);
+  // Where the focus goes when the drafts are sent, and Send request with them
+  const outcome = useRef<HTMLDivElement>(null);
 
-  async function send() {
+  async function send(button: HTMLElement) {
     setWaiting(true);
     setSentTo(null);
     setRefused(null);
@@ -103,7 +105,10 @@ export function ToAsk({ client, moduleId, drafts, onOpen, onChanged }: ToAskProp
     try {
       const answer = await client.postModule<Answer>(moduleId, "/games/requests/send", {});
       if ("blocked" in answer) setBlocked(answer.blocked);
-      else setSentTo(answer.to);
+      else {
+        focusWhenGone(button, () => [outcome.current]);
+        setSentTo(answer.to);
+      }
       onChanged();
     } catch (error) {
       setRefused(sendRefusal(error));
@@ -130,9 +135,11 @@ export function ToAsk({ client, moduleId, drafts, onOpen, onChanged }: ToAskProp
         {sent}
       </p>
       {sent && (
-        <Panel>
-          <p aria-hidden>{sent}</p>
-        </Panel>
+        <div ref={outcome} tabIndex={-1} role="group" aria-label={sent}>
+          <Panel>
+            <p aria-hidden>{sent}</p>
+          </Panel>
+        </div>
       )}
       {drafts.length > 0 && (
         <DraftList drafts={drafts} onOpen={onOpen}>
@@ -140,7 +147,7 @@ export function ToAsk({ client, moduleId, drafts, onOpen, onChanged }: ToAskProp
           {refused && <Message>{refused}</Message>}
           <div className="flex flex-col items-start gap-2">
             <Hint>{calendarTexts.sendHint}</Hint>
-            <Button disabled={waiting} onClick={() => void send()}>
+            <Button aria-disabled={waiting} onClick={(event) => void send(event.currentTarget)}>
               {calendarTexts.sendRequest}
             </Button>
           </div>

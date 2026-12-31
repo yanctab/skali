@@ -171,10 +171,10 @@ function MarkGame({ event, onMark }: { event: CalendarEvent; onMark: Changes["on
     <div className="flex flex-col gap-2">
       <Hint>{calendarTexts.markHint(event.home ?? "", event.away ?? "")}</Hint>
       <div className="flex flex-wrap gap-2">
-        <Button disabled={marking} onClick={() => mark(true)}>
+        <Button aria-disabled={marking} onClick={() => mark(true)}>
           {calendarTexts.markGame}
         </Button>
-        <Button variant="secondary" disabled={marking} onClick={() => mark(false)}>
+        <Button variant="secondary" aria-disabled={marking} onClick={() => mark(false)}>
           {calendarTexts.markNotGame}
         </Button>
       </div>
