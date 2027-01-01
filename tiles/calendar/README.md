@@ -1059,7 +1059,8 @@ that is marked, the "Today" button and the day the list starts on.
 The filters and the view are saved, one of each to every user and tile, and are in place when the
 page is opened again: a logged-in user's on the server, a visitor's in the browser's local storage
 under the tile's id, both as `{"teams", "season", "kinds", "origins", "club_events", "view"}`. Each
-change is saved at once. The game schedule also keeps [the picked coaches and its boxes](#picks-on-the-game-schedule),
+change is saved at once. Where it cannot be saved, the page says so and what is shown stays;
+"Save again", or any later change that is saved, takes the message away. The game schedule also keeps [the picked coaches and its boxes](#picks-on-the-game-schedule),
 as `"coaches"`, `"clashes"`, `"other_halls"` and `"requests"`, each left out by the server when nothing is picked or
 ticked, and its [own links](#own-links) as `"links"`, a list of `{"coach", "team"}`, left out when there are none. "Reset", under "Filters", clears what is saved but the links, which say who the reader is, and goes back to how the
 page first opens. The date is not saved: a page opens on today, or on the first day of a saved

@@ -709,4 +709,9 @@ export const sv: typeof en = {
   startMissing: "Ange en starttid.",
   answerFailed: "Begäran kunde inte besvaras. Ladda om sidan för att se var den står.",
   blockedOpen: "Matchen har redan en öppen begäran.",
+
+  // The saved filter
+  filterUnsaved:
+    "Ditt filter och din vy kunde inte sparas. Spara igen, annars går de förlorade när du lämnar sidan.",
+  saveAgain: "Spara igen",
 };
