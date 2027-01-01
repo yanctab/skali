@@ -39,8 +39,11 @@ it("breaks every narrow game row after the dash, whatever the names", () => {
       // The row's own width decides, not the window's
       measured: /^ class="@container /.test(item),
       stacked: item.includes('class="flex flex-col items-start gap-1 @md:flex-row'),
-      // The first side ends with the dash, in one box
-      together: /(F11|P14|Example Town)<\/span><span>–<\/span><\/span>/.test(item),
+      // The first side ends with the dash, in one box; a host's is in its own text
+      together:
+        /(F11|P14)<\/span><span>–<\/span><\/span>|Example Town<span class="ml-2">–<\/span><\/span><\/span>/.test(
+          item,
+        ),
     })),
   ).toEqual(rows.map(() => ({ measured: true, stacked: true, together: true })));
 });
