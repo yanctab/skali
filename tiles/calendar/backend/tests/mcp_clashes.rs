@@ -163,6 +163,34 @@ fn coaches_narrow_as_the_page_does() {
 }
 
 #[test]
+fn coaches_are_found_whatever_the_case_of_their_names() {
+    run(async {
+        let (app, _) = schedule().await;
+        let answer = logged_in(&app, json!({ "coaches": ["bo EK"] }))
+            .await
+            .unwrap();
+        assert_eq!(
+            marked(&answer),
+            [
+                "F11 11: clash with P9 11, Bo Ek",
+                "P9 11: clash with F11 11, Bo Ek"
+            ]
+        );
+    });
+}
+
+#[test]
+fn the_coach_named_first_is_suggested_first_whatever_the_case() {
+    run(async {
+        let (app, _) = schedule().await;
+        let exact = json!({ "coaches": ["Kim Berg", "Bo Ek"], "group": true });
+        let other = json!({ "coaches": ["kim berg", "BO EK"], "group": true });
+        let exact = logged_in(&app, exact).await.unwrap();
+        assert_eq!(logged_in(&app, other).await.unwrap(), exact);
+    });
+}
+
+#[test]
 fn teams_narrow_as_the_page_does() {
     run(async {
         let (app, _) = schedule().await;
