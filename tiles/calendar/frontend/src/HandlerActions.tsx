@@ -1,5 +1,6 @@
 import {
   Button,
+  ConfirmDialog,
   FormField,
   Hint,
   Message,
@@ -15,6 +16,7 @@ import {
   answerRequest,
   blank,
   checkTime,
+  closeRequests,
   isOpen,
   rowProblem,
   type Answer,
@@ -22,7 +24,7 @@ import {
   type SentRequest,
   type Verdict,
 } from "./requests";
-import { today } from "./schedule";
+import { day, dayName, gameTitle, today } from "./schedule";
 import { calendarTexts } from "./texts";
 
 interface HandlerActionsProps {
@@ -39,7 +41,7 @@ interface HandlerActionsProps {
 export function HandlerActions(props: HandlerActionsProps) {
   const { request, onChanged } = props;
   const [form, setForm] = useState<"progress" | "accept" | "decline" | null>(null);
-  if (request.state === "declined") return null;
+  if (request.state === "declined") return <CloseRequest {...props} />;
   const done = () => {
     setForm(null);
     onChanged();
@@ -61,6 +63,44 @@ export function HandlerActions(props: HandlerActionsProps) {
       <Button variant="quiet" onClick={() => setForm("decline")}>
         {calendarTexts.decline}
       </Button>
+      <CloseRequest {...props} />
+    </div>
+  );
+}
+
+/** Ends the request sooner than the day after its game, after a question. */
+function CloseRequest({ client, moduleId, request, onChanged }: HandlerActionsProps) {
+  const [asked, setAsked] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const { game } = request;
+
+  async function confirm() {
+    setAsked(false);
+    setFailed(false);
+    try {
+      await closeRequests(client, moduleId, [request.id]);
+    } catch {
+      setFailed(true);
+    }
+    onChanged();
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {failed && <Message>{calendarTexts.closeFailed}</Message>}
+      <Button variant="quiet" onClick={() => setAsked(true)}>
+        {calendarTexts.closeRequest}
+      </Button>
+      {asked && (
+        <ConfirmDialog
+          destructive
+          confirmLabel={calendarTexts.closeRequest}
+          onConfirm={() => void confirm()}
+          onCancel={() => setAsked(false)}
+        >
+          {calendarTexts.askClose(gameTitle(game), dayName(day(game.starts_at)))}
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

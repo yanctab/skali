@@ -13,11 +13,9 @@ use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx, MailError, MailToUser, UserId};
 
 use crate::events::{self, Listed};
+use crate::handling::Review;
 use crate::requests::{self, Stored};
 use crate::{check, handling, pairs, request_mail, zone};
-
-/// The states the handler puts a request in.
-const ANSWERED: [&str; 3] = ["in_progress", "accepted", "declined"];
 
 /// The ticked requests.
 #[derive(Debug, Deserialize)]
@@ -31,6 +29,8 @@ pub struct Ticked {
 struct Told {
     request: Stored,
     game: Listed,
+    /// What a sync did to the game, if it is to review.
+    review: Option<Review>,
     users: Vec<UserId>,
 }
 
@@ -79,6 +79,7 @@ async fn recipients(ctx: &Ctx, chosen: Vec<Stored>) -> Result<Recipients, sqlx::
     let mut recipients = Recipients::default();
     for request in chosen {
         let current = events::by_id(ctx, request.game.id).await?;
+        let review = Review::of(request.to_review, current.is_none());
         let game = current.map_or_else(|| request.game.clone(), |stored| stored.event);
         let mut users = vec![request.requester];
         let coaches = std::iter::once(&game)
@@ -104,6 +105,7 @@ async fn recipients(ctx: &Ctx, chosen: Vec<Stored>) -> Result<Recipients, sqlx::
         recipients.told.push(Told {
             request,
             game,
+            review,
             users,
         });
     }
@@ -117,6 +119,7 @@ fn mails(ctx: &Ctx, told: &[Told]) -> Vec<MailToUser> {
         .iter()
         .map(|one| request_mail::Answered {
             game: &one.game,
+            review: one.review,
             state: &one.request.state,
             agreed_at: one.request.agreed_at.map(|at| at.with_timezone(&timezone)),
             offer: one.request.offer,
@@ -184,11 +187,13 @@ async fn mark(
             .users
             .iter()
             .all(|user| matches!(result(user), Some(Ok(()) | Err(MailError::NoAddress))));
-        sqlx::query("UPDATE calendar.request SET coaches_sent = $2 WHERE id = $1")
-            .bind(one.request.id)
-            .bind(all_out)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE calendar.request SET coaches_sent = $2, review_sent = $2 WHERE id = $1",
+        )
+        .bind(one.request.id)
+        .bind(all_out)
+        .execute(&mut *tx)
+        .await?;
     }
     Ok(())
 }
@@ -268,13 +273,13 @@ async fn send_to_coaches(ctx: &Ctx, ids: &[i64]) -> Result<Done, Unsent> {
         .execute(&mut *tx)
         .await?;
     let mut chosen: Vec<Stored> = Vec::new();
-    for one in requests::requests(ctx, &ANSWERED, None).await? {
+    for one in requests::requests(ctx, &handling::SENT, None).await? {
         if !ids.contains(&one.id) {
             continue;
         }
         let current = events::by_id(ctx, one.game.id).await?;
         let game = current.as_ref().map_or(&one.game, |stored| &stored.event);
-        if handling::is_to_send(&one.state, one.coaches_sent, game) {
+        if handling::is_to_send(&one, game) {
             chosen.push(one);
         }
     }

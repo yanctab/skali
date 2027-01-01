@@ -11,10 +11,11 @@ use crate::post::mail;
 use crate::source::SourceRecord;
 use crate::sync::{self, By, SyncError, Trigger};
 use crate::why::Why;
-use crate::{pairs, zone};
+use crate::{pairs, review, zone};
 
 /// The module's tick: every source that syncs daily, its calendar fetched,
-/// and the weekend post mailed when it is due.
+/// the requests that are over closed, and the weekend post mailed when it is
+/// due.
 pub async fn run(ctx: Ctx) -> TickResult {
     run_due(&ctx, Utc::now(), api::fetched).await
 }
@@ -82,6 +83,10 @@ where
     // running elsewhere brings is not there yet, so the mail, which decides
     // once whether the weekend has games, is left to a later tick
     if !syncing_elsewhere {
+        // A moved game may still be at its old time while a sync runs
+        review::end(ctx, now)
+            .await
+            .map_err(|_| "could not end the requests".to_string())?;
         mail::scheduled(ctx, now, |mail| async move { ctx.mail().send(mail).await }).await?;
     }
     if unsynced.is_empty() {

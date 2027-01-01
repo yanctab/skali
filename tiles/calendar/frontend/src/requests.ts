@@ -187,8 +187,12 @@ export interface SentRequest {
   games: number[];
   state: "requested" | "in_progress" | "accepted" | "declined";
   agreed_at: string | null;
-  /** Of the handler: answered since it was last sent to the coaches. */
+  /** The calendar no longer has the game: it is as the request has it. */
+  removed?: boolean;
+  /** Of the handler: answered, or changed, since it was last sent to the coaches. */
   to_send?: boolean;
+  /** Of the handler: what a sync did to the game, until they have seen it. */
+  review?: "moved" | "gone";
   details?: RequestDetails;
 }
 
@@ -217,9 +221,11 @@ export function requestMarks(requests: SentRequest[]): Record<number, EventReque
   const marks: Record<number, EventRequest> = {};
   for (const request of [...requests].sort((a, b) => a.id - b.id)) {
     const state = request.state === "in_progress" ? "in-progress" : request.state;
-    const mark: EventRequest = moves(request)
-      ? { state, movesTo: dayTime(request.agreed_at!) }
-      : { state };
+    const mark: EventRequest = request.review
+      ? { state: "to-review" }
+      : moves(request)
+        ? { state, movesTo: dayTime(request.agreed_at!) }
+        : { state };
     for (const game of request.games) marks[game] = mark;
   }
   return marks;
@@ -241,7 +247,7 @@ const between = (from: string, to: string) => Date.parse(to) - Date.parse(from);
  * is no game's.
  */
 export function movedGames(requests: SentRequest[]): CalendarEvent[] {
-  const accepted = requests.filter((request) => request.state === "accepted");
+  const accepted = requests.filter(({ state, removed }) => state === "accepted" && !removed);
   const held = accepted.filter(
     (one) => !accepted.some((other) => other.game.id === one.game.id && other.id > one.id),
   );
@@ -344,6 +350,24 @@ export function sendToCoaches(
 ): Promise<SentToCoaches> {
   const path = "/games/requests/send-to-coaches";
   return client.postModule<SentToCoaches>(moduleId, path, { requests });
+}
+
+/** Ends these requests: they are then shown to nobody. */
+export function closeRequests(
+  client: TilePageProps["client"],
+  moduleId: string,
+  requests: number[],
+): Promise<void> {
+  return client.writeModule(moduleId, "POST", "/games/requests/close", { requests });
+}
+
+/** Says that the change of the game is seen: the request stays as it is. */
+export function keepOpen(
+  client: TilePageProps["client"],
+  moduleId: string,
+  id: number,
+): Promise<void> {
+  return client.writeModule(moduleId, "POST", `/games/requests/${id}/keep-open`, {});
 }
 
 /** Reads the sent requests where `wanted`, and again after each `changed`. */

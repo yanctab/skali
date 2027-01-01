@@ -11,6 +11,7 @@ use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, Connection, PgConnection, PgExecutor, PgPool};
 
 use crate::repo::{self, Stored};
+use crate::review;
 use crate::source::{Event, Feed, Skipped, SourceRecord, Status};
 use crate::why::Why;
 
@@ -356,8 +357,11 @@ async fn apply(
         return Err(Undone::Stopped(changes.counts(), events.skipped, why));
     }
     let ids = |stored: &[Stored]| stored.iter().map(|stored| stored.id).collect::<Vec<_>>();
+    review::mark_gone(transaction, &ids(&changes.deleted)).await?;
     repo::delete_events(transaction, &ids(&changes.deleted)).await?;
     for stored in changes.updated.iter().chain(&changes.cancelled) {
+        let starts_at = stored.event.starts_at.with_timezone(&Utc);
+        review::mark_moved(transaction, stored.id, starts_at).await?;
         repo::update_event(transaction, stored.id, &stored.event, now).await?;
     }
     repo::touch_events(transaction, &ids(&changes.unchanged), now).await?;

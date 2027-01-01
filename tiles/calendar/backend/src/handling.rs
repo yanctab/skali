@@ -23,12 +23,15 @@ use crate::requests::{self, Error, Stored, Suggestion};
 use crate::{game_changes, manual, pairs, request_mail, request_send, zone};
 
 /// The states of a request that is sent.
-const SENT: [&str; 4] = ["requested", "in_progress", "accepted", "declined"];
+pub(crate) const SENT: [&str; 4] = ["requested", "in_progress", "accepted", "declined"];
 
-/// Whether the handler has answered the request since it was last sent to the
-/// coaches, and its game is not played yet.
-pub(crate) fn is_to_send(state: &str, coaches_sent: bool, game: &Listed) -> bool {
-    state != "requested" && !coaches_sent && game.ends_at > Utc::now()
+/// Whether the coaches have something to hear of the request: an answer since
+/// it was last sent to them, or a change of its game that is to review. Not
+/// once the game is played.
+pub(crate) fn is_to_send(request: &Stored, game: &Listed) -> bool {
+    let answered = request.state != "requested" && !request.coaches_sent;
+    let changed = request.to_review && !request.review_sent;
+    (answered || changed) && game.ends_at > Utc::now()
 }
 
 /// Whether the caller handles the requests.
@@ -52,6 +55,24 @@ struct Details {
     offer: Option<Suggestion>,
 }
 
+/// What a sync did to the game of a request.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(crate = "skali_module_api::serde", rename_all = "snake_case")]
+pub(crate) enum Review {
+    Moved,
+    Gone,
+}
+
+impl Review {
+    /// Of a request that is to review, by whether the calendar has its game.
+    pub(crate) fn of(to_review: bool, removed: bool) -> Option<Self> {
+        to_review.then_some(match removed {
+            true => Review::Gone,
+            false => Review::Moved,
+        })
+    }
+}
+
 /// A sent request as the caller sees it.
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
@@ -63,9 +84,15 @@ struct Shown {
     games: Vec<i64>,
     state: String,
     agreed_at: Option<DateTime<Tz>>,
+    /// The calendar no longer has the game.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    removed: bool,
     /// Of the handler: answered since it was last sent to the coaches.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     to_send: bool,
+    /// Of the handler: what a sync did to the game, until they have seen it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review: Option<Review>,
     #[serde(skip_serializing_if = "Option::is_none")]
     details: Option<Details>,
 }
@@ -92,6 +119,11 @@ async fn seen(ctx: &Ctx) -> Result<Seen, Error> {
     let timezone = zone::of(ctx);
     let mut shown = Vec::new();
     for request in all {
+        let current = events::by_id(ctx, request.game.id).await?;
+        let game = current
+            .as_ref()
+            .map_or(&request.game, |stored| &stored.event);
+        let to_send = handler && is_to_send(&request, game);
         let Stored {
             id,
             requester,
@@ -102,9 +134,10 @@ async fn seen(ctx: &Ctx) -> Result<Seen, Error> {
             suggestions,
             answer,
             offer,
-            coaches_sent,
+            to_review,
+            ..
         } = request;
-        let current = events::by_id(ctx, asked.id).await?;
+        let removed = current.is_none();
         let game = current.map_or(asked, |stored| stored.event);
         let entries: Vec<&Listed> = std::iter::once(&game)
             .chain(check::twins(&game, &coming))
@@ -114,11 +147,12 @@ async fn seen(ctx: &Ctx) -> Result<Seen, Error> {
                 || user == requester
                 || entries.iter().any(|entry| coached.contains(&entry.team))
         });
-        if !full && state != "accepted" {
+        // Of a removed game there is nothing to tell the others about
+        if !full && (state != "accepted" || removed) {
             continue;
         }
         let games = entries.iter().map(|entry| entry.id).collect();
-        let to_send = handler && is_to_send(&state, coaches_sent, &game);
+        let review = Review::of(handler && to_review, removed);
         let details = full.then(|| Details {
             mine: user == Some(requester),
             requester: names
@@ -136,7 +170,9 @@ async fn seen(ctx: &Ctx) -> Result<Seen, Error> {
             games,
             state,
             agreed_at: agreed_at.map(|at| at.with_timezone(&timezone)),
+            removed,
             to_send,
+            review,
             details,
         });
     }
@@ -262,7 +298,7 @@ async fn set_state(ctx: &Ctx, id: i64, answer: Answer) -> Result<(), Error> {
     // Held so that the requester does not take it back meanwhile
     let was: String = sqlx::query_scalar(
         "SELECT state FROM calendar.request
-         WHERE id = $1 AND state <> 'draft' FOR UPDATE",
+         WHERE id = $1 AND state <> 'draft' AND closed_at IS NULL FOR UPDATE",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
