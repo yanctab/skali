@@ -70,6 +70,8 @@ one needs a new decision record, not a quiet exception.
   are flags handed to the script.
 - Nothing in this repo may name a customer: no names, domains,
   addresses or texts, in code or in docs. Examples use a neutral club.
+  `just lint` searches for the words of your own list, `~/.config/skali/boundary-words` (a
+  checkout's `.boundary-words` is a second source).
 - A tile depends only on `skali-module-api` and, if it wants them, on
   skali's shared crates (today `skali-crawling`; a new one takes a
   decision record, ADR 0028) and on the offer crates of other modules
