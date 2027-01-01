@@ -117,8 +117,12 @@ rekey_secrets() {
     [[ -z "$old" ]] || (SKALI_AGE_KEY_FILE="$old" && require_private_key)
     [[ -f "$file" ]] || die "$file is missing: $deployment has no secrets; 'just secrets-edit $deployment' makes them"
     # the key that reads the file as it is now
-    (SKALI_AGE_KEY_FILE="${old:-$SKALI_AGE_KEY_FILE}" &&
-        require_recipient "$file" "After a changed key, give the old one with --old-key <file>")
+    if [[ -n "$old" ]]; then
+        (SKALI_AGE_KEY_FILE="$old" &&
+            require_recipient "$file" "" "the old key given with --old-key cannot read the secrets in $file")
+    else
+        require_recipient "$file" "After a changed key, give the old one with --old-key <file>"
+    fi
 
     # sops changes the file in place: it is put back unless all of this succeeds
     private="$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/skali-secrets.XXXXXX")"
