@@ -139,6 +139,7 @@ export function PostRows({ post, unticked, onTick, names = {}, refused, onName }
               const short = names[row.id] ?? {};
               const wide = ticked && refused?.row === row.id ? refused.side : null;
               const drawn = renamed(row, short);
+              const dash = Boolean(drawn.chips[1] || drawn.opponent);
               const fields = (["home", "away"] as const).filter(
                 (side) => ticked && (side === wide || short[side] !== undefined),
               );
@@ -157,8 +158,15 @@ export function PostRows({ post, unticked, onTick, names = {}, refused, onName }
                           {(drawn.chips[0] || drawn.host) && (
                             <span className="flex items-center gap-x-2">
                               {drawn.chips[0] && <Badge tone="primary">{drawn.chips[0]}</Badge>}
-                              {drawn.host && <span>{drawn.host}</span>}
-                              {(drawn.chips[1] || drawn.opponent) && <span>–</span>}
+                              {/* In the host's own text, so that it ends the name when that wraps */}
+                              {drawn.host ? (
+                                <span>
+                                  {drawn.host}
+                                  {dash && <span className="ml-2">–</span>}
+                                </span>
+                              ) : (
+                                dash && <span>–</span>
+                              )}
                             </span>
                           )}
                           {drawn.chips[1] ? (
