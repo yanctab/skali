@@ -25,6 +25,12 @@ use crate::{game_changes, manual, pairs, request_mail, request_send, zone};
 /// The states of a request that is sent.
 const SENT: [&str; 4] = ["requested", "in_progress", "accepted", "declined"];
 
+/// Whether the handler has answered the request since it was last sent to the
+/// coaches, and its game is not played yet.
+pub(crate) fn is_to_send(state: &str, coaches_sent: bool, game: &Listed) -> bool {
+    state != "requested" && !coaches_sent && game.ends_at > Utc::now()
+}
+
 /// Whether the caller handles the requests.
 pub(crate) async fn handles(ctx: &Ctx) -> bool {
     ctx.actor().user().is_some() && ctx.authorize("games.handle", None).await.is_ok()
@@ -57,6 +63,9 @@ struct Shown {
     games: Vec<i64>,
     state: String,
     agreed_at: Option<DateTime<Tz>>,
+    /// Of the handler: answered since it was last sent to the coaches.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    to_send: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     details: Option<Details>,
 }
@@ -93,6 +102,7 @@ async fn seen(ctx: &Ctx) -> Result<Seen, Error> {
             suggestions,
             answer,
             offer,
+            coaches_sent,
         } = request;
         let current = events::by_id(ctx, asked.id).await?;
         let game = current.map_or(asked, |stored| stored.event);
@@ -108,6 +118,7 @@ async fn seen(ctx: &Ctx) -> Result<Seen, Error> {
             continue;
         }
         let games = entries.iter().map(|entry| entry.id).collect();
+        let to_send = handler && is_to_send(&state, coaches_sent, &game);
         let details = full.then(|| Details {
             mine: user == Some(requester),
             requester: names
@@ -125,6 +136,7 @@ async fn seen(ctx: &Ctx) -> Result<Seen, Error> {
             games,
             state,
             agreed_at: agreed_at.map(|at| at.with_timezone(&timezone)),
+            to_send,
             details,
         });
     }
@@ -269,7 +281,8 @@ async fn set_state(ctx: &Ctx, id: i64, answer: Answer) -> Result<(), Error> {
     };
     sqlx::query(
         "UPDATE calendar.request SET state = $2, agreed_at = $3, answer = $4,
-             offer_day = $5, offer_earliest = $6, offer_latest = $7
+             offer_day = $5, offer_earliest = $6, offer_latest = $7,
+             coaches_sent = false
          WHERE id = $1",
     )
     .bind(id)
@@ -281,6 +294,10 @@ async fn set_state(ctx: &Ctx, id: i64, answer: Answer) -> Result<(), Error> {
     .bind(offer.and_then(|offer| offer.to))
     .execute(&mut *tx)
     .await?;
+    sqlx::query("DELETE FROM calendar.request_told WHERE request_id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     match agreed_at {
         Some(at) => move_game(ctx, &request, at).await?,
         // Back to where it was asked from

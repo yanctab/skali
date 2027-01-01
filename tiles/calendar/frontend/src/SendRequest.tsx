@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { RemoveQuestion, SuggestionVerdict } from "./AskForNewTime";
 import { DraftList } from "./DraftList";
 import { removeDraft, type Draft, type Verdict } from "./requests";
+import { SendToCoaches } from "./SendToCoaches";
 import { day, dayName, gameTitle, type CalendarEvent } from "./schedule";
 import { calendarTexts } from "./texts";
 
@@ -85,7 +86,10 @@ interface ToAskProps {
   onChanged: () => void;
 }
 
-/** The reader's drafts and Send request, and what came of it. */
+/**
+ * The reader's drafts and Send request, and what came of it; for the handler,
+ * Send to coaches below.
+ */
 export function ToAsk({ client, moduleId, drafts, onOpen, onChanged }: ToAskProps) {
   const [waiting, setWaiting] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -154,6 +158,8 @@ export function ToAsk({ client, moduleId, drafts, onOpen, onChanged }: ToAskProp
           </div>
         </DraftList>
       )}
+      {/* The drafts are read again after each answer to a request */}
+      <SendToCoaches client={client} moduleId={moduleId} read={drafts} />
       {removing && (
         <RemoveQuestion
           game={removing.game}
