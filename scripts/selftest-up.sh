@@ -29,7 +29,7 @@ cp -r "$skali/scripts" "$skali/skali.just" "$repo/"
 printf "import 'skali.just'\n" > "$repo/justfile"
 
 # The container skali-postgres is files in $STATE: `container` while it exists,
-# `running` while it runs. `starting` holds how often pg_isready still fails
+# `running` while it runs, `policy` holds its restart policy. `starting` holds how often pg_isready still fails
 cat > "$tmp/bin/docker" << 'STUB'
 #!/usr/bin/env bash
 echo "docker $*" >> "$STATE/calls"
@@ -46,9 +46,20 @@ case "$1" in
             exit 125
         }
         touch "$STATE/container" "$STATE/running"
+        # as Docker: a new container has the policy `no` unless one is given
+        if [[ "$1" == run ]]; then
+            policy=no
+            [[ ! " $* " =~ " --restart "([^ ]+) ]] || policy="${BASH_REMATCH[1]}"
+            echo "$policy" > "$STATE/policy"
+        fi
         ;;
     stop) rm -f "$STATE/running" ;;
     rm) rm -f "$STATE/container" ;;
+    container) # inspect, of the restart policy only
+        [[ -e "$STATE/container" ]] || exit 1
+        cat "$STATE/policy" 2> /dev/null || echo no
+        ;;
+    update) [[ "$2" != --restart ]] || echo "$3" > "$STATE/policy" ;;
     exec)
         [[ -e "$STATE/running" ]] || exit 1
         left="$(cat "$STATE/starting" 2> /dev/null || echo 0)"
@@ -115,6 +126,7 @@ check "up a second time changes nothing and reports each piece as already up" up
 up_starts_stopped_container() {
     fresh
     touch "$state/container"
+    echo unless-stopped > "$state/policy"
     gives 0 up "docker: already up" "postgres: started" "cluster: none" && grep -q '^docker start ' "$state/calls"
 }
 check "up starts a stopped container" up_starts_stopped_container
@@ -209,6 +221,46 @@ ready_with_url() {
     SKALI_DATABASE_URL=$url gives 1 ready "$url_down"
 }
 check "ready takes SKALI_DATABASE_URL in place of the local Postgres" ready_with_url
+
+has_restart_policy() { [[ "$(cat "$state/policy")" == unless-stopped ]]; }
+
+new_container_restarts() {
+    local recipe
+    for recipe in up db-up; do
+        fresh
+        run "$recipe" > /dev/null 2>&1 && has_restart_policy || { echo "made by just $recipe"; return 1; }
+    done
+}
+check "a Postgres container made by up or db-up starts again after a restart of the machine" new_container_restarts
+
+# a container made before it was to have the restart policy
+old_container() { # old_container [running]
+    fresh
+    touch "$state/container"
+    [[ $# -eq 0 ]] || touch "$state/running"
+    echo no > "$state/policy"
+}
+
+# the container got the policy and is the same one, so its data is kept
+kept_and_restarts() { has_restart_policy && ! grep -E '^docker (run|rm) ' "$state/calls"; }
+
+up_gives_the_policy() {
+    old_container running
+    gives 0 up "docker: already up" "postgres: already up, restart policy set to unless-stopped" "cluster: none" &&
+        kept_and_restarts || return 1
+    old_container
+    gives 0 up "docker: already up" "postgres: started, restart policy set to unless-stopped" "cluster: none" &&
+        kept_and_restarts
+}
+check "up gives a container without the restart policy one, keeps it and says so" up_gives_the_policy
+
+up_leaves_the_policy() {
+    old_container running
+    echo unless-stopped > "$state/policy"
+    gives 0 up "docker: already up" "postgres: already up" "cluster: none" &&
+        ! grep -E '^docker (run|start|stop|rm|update) ' "$state/calls"
+}
+check "up changes nothing on a container that has the restart policy" up_leaves_the_policy
 
 down_stops() {
     fresh

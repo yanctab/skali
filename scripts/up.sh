@@ -33,7 +33,7 @@ database_accepts() {
 }
 
 up() {
-    local status=0 problem done_="started" out why
+    local status=0 problem done_="started" policy="" out why
     if problem="$(docker_problem)"; then
         echo "docker: already up"
     else
@@ -53,12 +53,13 @@ up() {
         fi
     elif [[ $status -ne 0 ]]; then
         echo "$needs_docker"
-    elif database_accepts; then
+    elif database_accepts && ! local_db_lacks_restart_policy; then
         echo "postgres: already up"
     else
         ! local_db_running || done_="already up"
+        ! local_db_lacks_restart_policy || policy=", restart policy set to $SKALI_DB_RESTART"
         if out="$(just db-up 2>&1 > /dev/null)"; then
-            echo "postgres: $done_"
+            echo "postgres: $done_$policy"
         else
             why="$(grep -i -m1 error <<< "$out" || tail -n 1 <<< "$out")"
             if [[ "$why" == "error: "* ]]; then

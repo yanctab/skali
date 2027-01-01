@@ -11,12 +11,16 @@ exists() {
 
 case "${1:-}" in
     up)
+        # a container made before it was to have the policy; its data stays
+        if local_db_lacks_restart_policy; then
+            docker update --restart "$SKALI_DB_RESTART" "$SKALI_DB_CONTAINER" > /dev/null
+        fi
         if local_db_running; then
             :
         elif exists; then
             docker start "$SKALI_DB_CONTAINER" > /dev/null
         else
-            docker run -d --name "$SKALI_DB_CONTAINER" \
+            docker run -d --name "$SKALI_DB_CONTAINER" --restart "$SKALI_DB_RESTART" \
                 -e POSTGRES_PASSWORD=skali -e POSTGRES_DB=skali \
                 -p "127.0.0.1:$SKALI_DB_PORT:5432" \
                 "postgres:$SKALI_POSTGRES_MAJOR" > /dev/null

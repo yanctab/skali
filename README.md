@@ -160,7 +160,10 @@ just up               make the machine ready for the checks: check that Docker r
                       how to fix it, and fails when one is missing. With SKALI_DATABASE_URL set,
                       that database is used instead of the local one. Says too how the local
                       cluster is (running, stopped, none, or unknown when k3d cannot answer),
-                      which never makes it fail
+                      which never makes it fail.
+                      The local Postgres has the Docker restart policy unless-stopped (given by
+                      `just db-up` too, and to a container made without it), so it comes back
+                      after a reboot unless you stopped it
 just ready            the same check without starting anything: silent when Docker and the
                       database are ready, else a line per missing piece and it fails; the
                       local cluster is not looked at
