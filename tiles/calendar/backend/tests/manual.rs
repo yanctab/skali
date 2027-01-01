@@ -91,8 +91,8 @@ fn adding_editing_and_deleting_need_calendar_edit_and_are_audited() {
 fn a_holder_of_calendar_edit_is_told_so_on_every_calendar_page() {
     run(async {
         let (app, _) = app().await;
-        // Everyone reads the three calendars; the panel does not say who may write
-        for tile in ["calendar", "team-calendar", "games"] {
+        // Everyone reads both calendars; the panel does not say who may write
+        for tile in ["calendar", "games"] {
             app.grant_to_public(tile).await;
         }
         let by_name = app.user("member@club.example").await;
@@ -104,7 +104,7 @@ fn a_holder_of_calendar_edit_is_told_so_on_every_calendar_page() {
         let reader = app.user("reader@club.example").await;
         let mut told = Vec::new();
         for caller in [&by_name, &by_group, &reader, &app.anonymous()] {
-            for path in ["/may-edit", "/team/may-edit", "/games/may-edit"] {
+            for path in ["/may-edit", "/games/may-edit"] {
                 told.push(app.get(caller, path).await.body["may_edit"].as_bool());
             }
         }
@@ -122,7 +122,7 @@ fn a_holder_of_calendar_edit_is_told_so_on_every_calendar_page() {
         assert_eq!(
             (told, written.status, edited.status, deleted.status),
             (
-                [[yes; 6], [no; 6]]
+                [[yes; 4], [no; 4]]
                     .concat()
                     .into_iter()
                     .chain([no, yes])

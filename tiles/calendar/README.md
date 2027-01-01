@@ -3,8 +3,7 @@
 The club's calendar: every event of its Svenskalag feed, and the events added in skali. An admin keeps a list of calendar
 sources, `skali tick` syncs them daily and mails the weekend post once a week, and those who are given the sync tile fetch a source with a
 button and see its log. Those who are given the club calendar read the events, on its page and over
-MCP. Those who are given the team calendar read the events of the teams they pick, with the club
-events. Those who are given the game schedule read the matches and cups, on a page and over MCP. Those who are given the weekend post see the days of next weekend and make the post of its home
+MCP. Those who are given the game schedule read the matches and cups, on a page and over MCP. Those who are given the weekend post see the days of next weekend and make the post of its home
 games.
 
 ## Teams
@@ -53,7 +52,6 @@ The weekend post does not use them: its chips have the two colours of [its look]
 | Id | Title | Icon | Who gets it | On the panel when locked |
 |---|---|---|---|---|
 | `calendar` | Club calendar | `calendar-days` | granted by an admin, e.g. to all logged-in users | locked |
-| `team-calendar` | Team calendar | `calendar-days` | granted by an admin, e.g. to all logged-in users; it may be granted to the public (its rule is public). It needs no grant of `calendar`, and opens none of its routes | locked |
 | `games` | Game schedule | `calendar-days` | granted by an admin, e.g. to all logged-in users; it may be granted to the public (its rule is public). It needs no grant of `calendar`, and opens none of its routes | locked |
 | `calendar-sync` | Sync calendar | `refresh-cw` | granted by an admin, e.g. to the office group | locked |
 | `calendar-edit` | Edit calendar | `calendar-plus` | granted by an admin, e.g. to the office group | not at all (hidden); it has no page: its holders add, edit and delete in the views of the calendar, which they need a grant of a reading tile for |
@@ -75,7 +73,6 @@ user and group that held a grant of `calendar-admin` then, so that they keep the
 | Action | Allows | Rule | Tile |
 |---|---|---|---|
 | `calendar.read` | read the events, seasons and team names | public | `calendar` |
-| `calendar.team.read` | read the events of given teams with the club events, and the seasons and team names | public | `team-calendar` |
 | `calendar.games.read` | read the matches and cups, and their seasons and team names | public | `games` |
 | `calendar.games.reschedule` | ask for a new time of a game: keep drafts and check suggestions. The caller must also be linked to a coach of one of the game's teams, hold `calendar.games.handle`, or be an admin ([asking for a new time](#asking-for-a-new-time)) | logged in | `games` |
 | `calendar.games.handle` | see every sent request, answer it, send the answers to the coaches, ask for any game, and be picked to receive the requests | logged in | `games-handle` |
@@ -106,7 +103,7 @@ events it moves.
 
 ## The texts of the pages
 
-The club calendar, the team calendar and the game schedule are in the language in force, with their
+The club calendar and the game schedule are in the language in force, with their
 views, filters and event form, and so are Sync calendar and the calendar's sources; their texts are
 in `frontend/src/texts/`, `en.ts` and `sv.ts`
 ([ADR 0032](../../docs/adr/0032-interface-language.md)). Titles, team names, venues and the names of
@@ -275,8 +272,7 @@ parted at the first ` - `) and the rules above read it as `event`, not as `match
 teams while the tag is there, and it is not among the games or in the weekend post. Events added in
 skali are never tagged.
 
-Who has `calendar.edit` sees the tag in the club calendar and the team calendar, and answers it in
-the event's details:
+Who has `calendar.edit` sees the tag in the club calendar, and answers it in the event's details:
 
 - **Mark as game**: it becomes a `cup` with no series, `A` at home against `B`. It is then in the
   game schedule, and at a home venue in the weekend post.
@@ -430,22 +426,6 @@ A parameter that cannot be read is `400` with `date_invalid`, `season_invalid`, 
 They refuse with `400 {"reason": "title_empty"}`, `"time_invalid"`, `"end_before_start"` or
 `"event_invalid"` (not of this shape), `404 {"reason": "event_unknown"}` and, for an
 imported event, which is not read here either, `409 {"reason": "event_imported"}`.
-
-### Reading a team's events
-
-The team calendar's routes are its own, so that its grant opens nothing else.
-
-| Route | Permission | Answers |
-|---|---|---|
-| `GET /team/events` | `calendar.team.read` | as [`GET /events`](#reading-events), for the teams asked for with `team`, one or several, and always the club events: `club` is not heard. Without a `team` it is `400 {"reason": "team_missing"}` |
-| `GET /team/events/{id}/description` | `calendar.team.read` | as `GET /events/{id}/description` |
-| `GET /team/seasons` | `calendar.team.read` | as `GET /seasons` |
-| `GET /team/teams` | `calendar.team.read` | as `GET /teams` |
-| `GET /team/may-edit` | `calendar.team.read` | as `GET /may-edit` |
-| `GET /team/timezone` | `calendar.team.read` | as `GET /timezone` |
-
-A grant of `team-calendar` lets its holder name any team, so it shows every event of every team and
-every club event; what it does not open is the routes of the other tiles.
 
 ### Reading games
 
@@ -721,7 +701,7 @@ The audit log has `calendar.request.state_set`, with the request's id and state,
 
 | Route | Permission | Answers |
 |---|---|---|
-| `GET /filter`, `GET /team/filter`, `GET /games/filter` | the read action of the tile | `200 {"filter"}`: the caller's saved filter of that tile, or `null` |
+| `GET /filter`, `GET /games/filter` | the read action of the tile | `200 {"filter"}`: the caller's saved filter of that tile, or `null` |
 | `PUT` of the same paths, with a filter or `null` | the read action of the tile | `204`: the filter takes the place of the saved one, and `null` clears it; `400 {"reason": "filter_invalid"}` |
 
 They answer only a logged-in caller: a visitor is `401`, also on a tile granted to the public.
@@ -1072,7 +1052,6 @@ The preview gives `checks`, a list of `{"code", "blocks"}`; every send checks ag
 | Route | Tile | Shows |
 |---|---|---|
 | `/calendar` | `calendar` | the club calendar, see [The calendar page](#the-calendar-page) |
-| `/calendar/team` | `team-calendar` | the team calendar: [the calendar page](#the-calendar-page) with a team picker above its filters, filled from `GET /team/teams`. Nothing is read until a team is picked. It has no switch for club events. Calls `/team...` only |
 | `/calendar/games` | `games` | the game schedule: [the calendar page](#the-calendar-page), opening in its list, with the matches and cups only. Calls `/games...` only |
 | `/calendar/admin` | `calendar-admin` | three tabs: Sources, with add, change and delete, Teams, see [Teams](#teams), and Game changes, with the responsible user and the tight margin, see [Send request](#send-request) |
 | `/calendar/weekend-post-admin` | `weekend-post-admin` | three tabs: Picture, Text and venues, and Recipients and weekly mail, see [The settings tabs of the weekend post](#the-settings-tabs-of-the-weekend-post). Calls `/admin/weekend-post...` only |
@@ -1113,7 +1092,7 @@ The sample that the `weekend-post` page shows is the saved look drawn with 5 mad
 ## The calendar page
 
 Four views of the same events, picked in a row above them: **List**, **Day**, **Week** and
-**Month**. The club calendar and the team calendar open in the week, the game schedule in the list.
+**Month**. The club calendar opens in the week, the game schedule in the list.
 
 The **list** is grouped by day, each row led by its time and marked with its team, with its colour
 before the title, its kind and,
@@ -1134,10 +1113,9 @@ write the kind of each event small.
 Teams are picked in a dropdown, several at a time. Closed, it is one line: the names of one or two,
 else the first and how many more. Open, it is a list with a box for each team, a field that narrows
 it as you type, and "Clear all". Each team has its colour's dot, in the list and in the closed line.
-The club calendar and the team calendar have it at the top of the page, and the game schedule under
-"Filters". The team calendar lists nothing until a team is picked; on the club calendar nothing
-picked shows every team, and where no team is in the calendar it has no dropdown. What is picked
-narrows every view.
+The club calendar has it at the top of the page, and the game schedule under "Filters". Nothing
+picked shows every team, and on the club calendar there is no dropdown where no team is in the
+calendar. What is picked narrows every view.
 
 Under "Filters" are also the season, the kinds, where an event was added and whether club
 events show. Nothing picked or ticked shows everything. A season that is over is listed from its first day, which is
@@ -1162,7 +1140,7 @@ season that is over. A saved team or season that the page no longer has to pick 
 the page opens, and is gone from what is saved at the next change; when the teams or seasons cannot
 be read, nothing is dropped. A visitor's saved filter is not moved to the server on login.
 
-A click, a tap or Enter on an event opens its **details**, in all four views of the three pages:
+A click, a tap or Enter on an event opens its **details**, in all four views of both pages:
 beside the calendar where the window is 70rem or more, and else as a sheet from the foot, as at
 1024 px, so that a week keeps its grid. They are for reading, for everyone with the tile: the full
 title and the kind; the team, with its colour; of a game the home team and the away team; whether it is scheduled or
@@ -1176,8 +1154,8 @@ Escape, "Close" and a tap outside close them, and the focus goes back to the eve
 narrow it shows dots and no events, and a week folds events that are too many into one button: they
 are opened from the day. In a month a tap elsewhere on a day still shows the day.
 
-A holder of `calendar-edit` has "Add event" (in the game schedule "Add game") at the top of each
-of the three pages, and "Edit" and "Delete" on every event added in skali: in its details, on its
+A holder of `calendar-edit` has "Add event" (in the game schedule "Add game") at the top of both
+pages, and "Edit" and "Delete" on every event added in skali: in its details, on its
 row in the list and in a week too narrow for columns, and under the grid of a day, a week or a
 month, in a list headed "Added in skali". "Edit" opens the event's form: from the details in the same pane or sheet, in place of them,
 and from a row on the page. The form of an event that is there has "Delete" beside "Save" and
@@ -1185,15 +1163,11 @@ and from a row on the page. The form of an event that is there has "Delete" besi
 show the details again, with the focus on "Edit".
 An imported event has neither. A tap on an empty
 hour of a day or a week adds an event then. The form
-starts with the day of the view (in the list, the day it starts on); the tapped hour, else 18:00, for one hour; the team picked in the
-team calendar (the first of several), else the one team the filter has; and the kind `match` in the
+starts with the day of the view (in the list, the day it starts on); the tapped hour, else 18:00, for one hour; the one team the filter has; and the kind `match` in the
 game schedule. The team is picked from the names of the page or typed. A save without a title is not
 sent, unless it is of a match or a cup with both its teams: the form says what is missing under the
 title and each empty team, in its own words rather than the browser's, and the focus goes to the
 first of those fields, which is read out with its error. A deletion is asked about first.
-
-The team calendar is the same page. Its teams are picked above "Filters" rather than under it,
-it lists nothing until one is picked, and it has no switch for club events: they are always in it.
 
 On every page, an empty list with teams picked and no other filter on says "Nothing planned for this
 team", or "these teams", also a week that is a list because it is narrow.

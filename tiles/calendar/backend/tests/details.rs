@@ -7,10 +7,10 @@ use common::{app, Feed, ADMIN, URL};
 use skali_module_api::serde_json::Value;
 use skali_testing::{json, record_logs, run, Caller, TestApp};
 
-/// What the three calendar tiles read an event's description from, before
+/// What the two calendar tiles read an event's description from, before
 /// its id.
-const ROUTES: [&str; 3] = ["/events", "/team/events", "/games/events"];
-const TILES: [&str; 3] = ["calendar", "team-calendar", "games"];
+const ROUTES: [&str; 2] = ["/events", "/games/events"];
+const TILES: [&str; 2] = ["calendar", "games"];
 
 /// Words that stand in the descriptions and nowhere else.
 const SECRET: &str = "Kim Example";
@@ -80,7 +80,7 @@ fn a_logged_in_user_who_may_see_an_event_reads_its_description() {
             (200, json!(format!("Call {SECRET}"))),
             (200, json!(format!("Meet {SECRET}"))),
         ];
-        assert_eq!(given, [both.clone(), both.clone(), both].concat());
+        assert_eq!(given, [both.clone(), both].concat());
     });
 }
 
@@ -102,7 +102,7 @@ fn a_logged_in_user_who_may_not_see_an_event_gets_no_description() {
         let none = Value::Null;
         assert_eq!(
             given,
-            [403, 403, 403, 403, 403, 404].map(|status| (status, none.clone()))
+            [403, 403, 403, 404].map(|status| (status, none.clone()))
         );
     });
 }
@@ -118,7 +118,6 @@ fn a_visitor_gets_no_description_from_any_route() {
         let visitor = app.anonymous();
         let mut paths: Vec<String> = [
             "/events",
-            "/team/events?team=F11",
             "/games",
             "/seasons",
             "/games/seasons",

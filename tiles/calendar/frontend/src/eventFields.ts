@@ -88,7 +88,7 @@ export const dayToAdd = (view: View, start: string, date: string) =>
 const USUAL_TIME = "18:00";
 
 interface From {
-  preset: Pick<Preset, "kinds" | "needsTeam">;
+  preset: Pick<Preset, "kinds">;
   /** The day of the view. */
   date: string;
   /** The hour that was picked in it, when one was. */
@@ -107,8 +107,8 @@ export function newFields({ preset, date, time = USUAL_TIME, filter }: From): Ev
     title: "",
     startsAt: `${date}T${time}`,
     endsAt: `${end}${time.slice(2)}`,
-    // The team calendar is about its teams; elsewhere one picked team says whose it is
-    team: preset.needsTeam || filter.teams.length === 1 ? (filter.teams[0] ?? "") : "",
+    // One picked team says whose it is
+    team: filter.teams.length === 1 ? (filter.teams[0] ?? "") : "",
     venue: "",
     description: "",
     home: "",

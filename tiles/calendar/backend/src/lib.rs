@@ -60,16 +60,6 @@ pub fn module() -> Module {
                 .route("/calendar"),
         )
         .tile(
-            Tile::new("team-calendar")
-                .title("Team calendar")
-                .description("Your teams' events and the club's")
-                .title_in("sv", "Lagkalender")
-                .description_in("sv", "Dina lags och klubbens aktiviteter")
-                .icon("calendar-days")
-                .available_with("calendar.team.read")
-                .route("/calendar/team"),
-        )
-        .tile(
             Tile::new("games")
                 .title("Game schedule")
                 .description("The upcoming games of every team")
@@ -150,7 +140,6 @@ pub fn module() -> Module {
         // sources.
         .permissions([
             Permission::new("read", Rule::Public).tile("calendar"),
-            Permission::new("team.read", Rule::Public).tile("team-calendar"),
             Permission::new("games.read", Rule::Public).tile("games"),
             Permission::new("games.reschedule", Rule::LoggedIn).tile("games"),
             Permission::new("games.handle", Rule::LoggedIn).tile("games-handle"),
@@ -180,22 +169,6 @@ pub fn module() -> Module {
             Route::get("/teams", "read", api::read_teams),
             Route::get("/may-edit", "read", api::may_edit),
             Route::get("/timezone", "read", api::timezone),
-            Route::get("/team/events", "team.read", api::read_team_events),
-            Route::get(
-                "/team/events/{id}/description",
-                "team.read",
-                api::read_description,
-            ),
-            Route::get("/team/seasons", "team.read", api::read_seasons),
-            Route::get("/team/teams", "team.read", api::read_teams),
-            Route::get("/team/may-edit", "team.read", api::may_edit),
-            Route::get("/team/timezone", "team.read", api::timezone),
-            Route::get("/team/filter", "team.read", |ctx: Ctx| {
-                saved::read(ctx, "team-calendar")
-            }),
-            Route::put("/team/filter", "team.read", |ctx: Ctx, body| {
-                saved::save(ctx, "team-calendar", body)
-            }),
             Route::get("/games", "games.read", api::read_games),
             Route::get(
                 "/games/events/{id}/description",

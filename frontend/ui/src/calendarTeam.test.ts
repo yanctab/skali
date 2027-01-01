@@ -4,7 +4,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it } from "vitest";
 import { pages } from "../../../tiles/calendar/frontend/src";
-import { readTeams, teamCalendar } from "../../../tiles/calendar/frontend/src/CalendarPage";
+import { clubCalendar, readTeams } from "../../../tiles/calendar/frontend/src/CalendarPage";
 import {
   emptyText,
   noFilter,
@@ -14,27 +14,11 @@ import {
 import type { CalendarEvent } from "../../../tiles/calendar/frontend/src/schedule";
 import { TeamPicker } from "../../../tiles/calendar/frontend/src/FilterControls";
 
-// Rendered without effects, so nothing is read: the client is never used
-const opened = () => {
-  const props = { client: {}, moduleId: "calendar", tileId: "team-calendar", params: {} };
-  return renderToStaticMarkup(h(pages["/calendar/team"]!, props as TilePageProps));
-};
-
-it("opens the team calendar in the week, with a team picker and no switch for club events", () => {
-  const html = opened();
-  expect([
-    html.includes("Team calendar"),
-    /aria-selected="true"[^>]*>Week</.test(html),
-    html.includes(">Pick teams<"),
-    html.includes("Show club events"),
-  ]).toEqual([true, true, true, false]);
+it("has no page of its own for a team calendar", () => {
+  expect(Object.keys(pages)).not.toContain("/calendar/team");
 });
 
-it("asks for a team while none is picked", () => {
-  expect(opened()).toContain("Pick a team");
-});
-
-it("fills the team picker from the team calendar's own team names", async () => {
+it("fills the team picker from the club calendar's team names", async () => {
   const read: string[] = [];
   const client = {
     readModule: async (_module: string, path: string) => {
@@ -42,19 +26,19 @@ it("fills the team picker from the team calendar's own team names", async () => 
       return { teams: ["P12", "P9"] };
     },
   } as unknown as TilePageProps["client"];
-  const { teams } = await readTeams(client, "calendar", teamCalendar.prefix);
+  const { teams } = await readTeams(client, "calendar", clubCalendar.prefix);
   const html = renderToStaticMarkup(h(TeamPicker, { teams, picked: ["P12", "P9"], onPick() {} }));
   // In the order of the list, whatever order they were picked in
-  expect([read, html.match(/P\d+/g)]).toEqual([["/team/teams"], ["P9", "P12"]]);
+  expect([read, html.match(/P\d+/g)]).toEqual([["/teams"], ["P9", "P12"]]);
 });
 
 it("says that nothing is planned for the chosen team or teams", () => {
   const one = { ...noFilter, teams: ["P12"] };
   const two = { ...noFilter, teams: ["P12", "F9"] };
   expect([
-    emptyText("events", one, teamCalendar),
-    emptyText("events", two, teamCalendar),
-    emptyText("events", { ...one, season: "HT-98" }, teamCalendar),
+    emptyText("events", one, clubCalendar),
+    emptyText("events", two, clubCalendar),
+    emptyText("events", { ...one, season: "HT-98" }, clubCalendar),
     // The same where the team is picked among the filters
     emptyText("events", one, {}),
     emptyText("games", noFilter, {}),

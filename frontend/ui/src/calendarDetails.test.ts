@@ -209,11 +209,11 @@ it("reads the description through the routes of the tile", async () => {
   const readModule = vi.fn<Read>(async () => ({ description: "Words" }));
   const client = { readModule } as never;
   const described = await Promise.all(
-    ["", "/team", "/games"].map((prefix) => readDescription(client, "calendar", prefix, 7)),
+    ["", "/games"].map((prefix) => readDescription(client, "calendar", prefix, 7)),
   );
   expect([described, readModule.mock.calls.map(([, path]) => path)]).toEqual([
-    ["Words", "Words", "Words"],
-    ["/events/7/description", "/team/events/7/description", "/games/events/7/description"],
+    ["Words", "Words"],
+    ["/events/7/description", "/games/events/7/description"],
   ]);
 });
 

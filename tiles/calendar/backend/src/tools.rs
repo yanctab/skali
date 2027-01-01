@@ -139,7 +139,6 @@ fn refusal(error: ReadError) -> String {
         | ReadError::NoCoachInvalid
         | ReadError::RequestsInvalid
         | ReadError::OffsetInvalid
-        | ReadError::TeamMissing
         | ReadError::Database => "the events could not be read".to_string(),
     }
 }

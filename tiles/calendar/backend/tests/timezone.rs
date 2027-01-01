@@ -177,7 +177,6 @@ fn each_view_tells_the_zone_to_its_own_readers() {
         let mut told = Vec::new();
         for (email, tile, path) in [
             ("cal@club.example", "calendar", "/timezone"),
-            ("tea@club.example", "team-calendar", "/team/timezone"),
             ("gus@club.example", "games", "/games/timezone"),
         ] {
             let user = app.user(email).await;
@@ -185,6 +184,6 @@ fn each_view_tells_the_zone_to_its_own_readers() {
             told.push(app.get(&user, path).await.body);
         }
         let auckland = json!({ "timezone": "Pacific/Auckland" });
-        assert_eq!(told, [auckland.clone(), auckland.clone(), auckland]);
+        assert_eq!(told, [auckland.clone(), auckland]);
     });
 }

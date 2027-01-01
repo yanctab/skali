@@ -103,7 +103,6 @@ export function stillThere(
 /** What of a page says where its teams are picked. */
 interface TeamsOfPage {
   teamPicker?: boolean;
-  needsTeam?: boolean;
 }
 
 /**
@@ -174,10 +173,10 @@ const pickedAbove = ({ coaches, clashes, otherHalls, requests }: Filter) =>
 /** Each filter counts once when something is chosen; club events when left out. */
 function filterCount(
   { teams, season, kinds, origins, club }: Filter,
-  { teamPicker, needsTeam }: TeamsOfPage,
+  { teamPicker }: TeamsOfPage,
 ): number {
   const chosen = [
-    !teamPicker && !needsTeam && teams.length > 0,
+    !teamPicker && teams.length > 0,
     season,
     kinds.length > 0,
     origins.length > 0,

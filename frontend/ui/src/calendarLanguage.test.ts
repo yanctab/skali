@@ -3,11 +3,7 @@ import { setLanguage } from "@skali/kit/language";
 import { createElement as h, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import {
-  CalendarPage,
-  GameSchedulePage,
-  TeamCalendarPage,
-} from "../../../tiles/calendar/frontend/src/CalendarPage";
+import { CalendarPage, GameSchedulePage } from "../../../tiles/calendar/frontend/src/CalendarPage";
 import { CalendarViews } from "../../../tiles/calendar/frontend/src/CalendarViews";
 import { EventForm } from "../../../tiles/calendar/frontend/src/EventForm";
 import { missing, newFields, refusal } from "../../../tiles/calendar/frontend/src/eventFields";
@@ -144,7 +140,6 @@ const form = (kind: "event" | "match") =>
 describe("the calendars in the chosen language", () => {
   it.each<[string, () => ReactElement]>([
     ["on the club calendar", () => h(CalendarPage, page)],
-    ["on the team calendar", () => h(TeamCalendarPage, page)],
     ["on the game schedule", () => h(GameSchedulePage, page)],
     ["in the list of events", () => list("events")],
     ["in the list of games", () => list("games")],
@@ -163,7 +158,6 @@ describe("the calendars in the chosen language", () => {
           onChange: nothing,
         }),
     ],
-    ["with no team to pick", () => h(TeamPicker, { teams: [], picked: [], onPick: nothing })],
     [
       "with teams to pick",
       () => h(TeamPicker, { teams: ["Youth Red"], picked: [], onPick: nothing }),
@@ -184,7 +178,7 @@ describe("the calendars in the chosen language", () => {
     ["of games that no filter lets through", () => emptyText("games", one, {})],
     ["of no events to come", () => emptyText("events", noFilter, {})],
     ["of no games to come", () => emptyText("games", noFilter, {})],
-    ["of a team with nothing", () => emptyText("events", picked, { needsTeam: true })],
+    ["of a team with nothing", () => emptyText("events", picked, {})],
     [
       "of a game that lacks its names",
       () => Object.values(missing({ ...form("match").props.initial })).join("</p><p>"),

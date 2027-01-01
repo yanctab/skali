@@ -115,7 +115,7 @@ it("clears the saved filter on the server and in the browser", async () => {
 });
 
 it("has a reset beside the filters of every calendar", () => {
-  const without = ["/calendar", "/calendar/team", "/calendar/games"].filter((route) => {
+  const without = ["/calendar", "/calendar/games"].filter((route) => {
     // Rendered without effects, so nothing is read: the client is never used
     const props = { client: {}, moduleId: "calendar", tileId: "calendar", params: {} };
     return !renderToStaticMarkup(h(pages[route]!, props as TilePageProps)).includes(">Reset<");

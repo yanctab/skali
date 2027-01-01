@@ -162,8 +162,6 @@ pub enum ReadError {
     RequestsInvalid,
     LimitInvalid,
     OffsetInvalid,
-    /// The team calendar was asked for no team.
-    TeamMissing,
     Database,
 }
 
@@ -460,24 +458,6 @@ pub(crate) async fn coming(ctx: &Ctx) -> Result<Vec<Listed>, sqlx::Error> {
         ids: None,
     };
     Ok(events::list(ctx, &filter).await?.events)
-}
-
-/// The events of the teams asked for, one or several, and always the club
-/// events, the earliest first.
-pub async fn team_events(ctx: &Ctx, mut asked: Asked) -> Result<Page, ReadError> {
-    if asked.teams.is_empty() {
-        return Err(ReadError::TeamMissing);
-    }
-    asked.club = None;
-    events(ctx, asked).await
-}
-
-/// `GET /team/events`.
-pub async fn read_team_events(
-    ctx: Ctx,
-    Query(parameters): Query<Vec<(String, String)>>,
-) -> Response {
-    answered("events", team_events(&ctx, parameters.into()).await)
 }
 
 /// `GET /events`.
@@ -786,7 +766,6 @@ pub fn unread(error: ReadError) -> Response {
         ReadError::RequestsInvalid => "requests_invalid",
         ReadError::LimitInvalid => "limit_invalid",
         ReadError::OffsetInvalid => "offset_invalid",
-        ReadError::TeamMissing => "team_missing",
         ReadError::Database => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     refused(StatusCode::BAD_REQUEST, reason)
@@ -853,7 +832,7 @@ async fn named_teams(ctx: &Ctx, kinds: Option<&[Kind]>) -> Response {
     }
 }
 
-/// `GET /events/{id}/description` and its like of the team calendar.
+/// `GET /events/{id}/description`.
 pub async fn read_description(ctx: Ctx, Path(id): Path<i64>) -> Response {
     described(&ctx, id, None).await
 }

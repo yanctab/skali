@@ -160,17 +160,14 @@ interface TeamPickerProps {
   colours?: TeamColours;
   picked: string[];
   onPick: (picked: string[]) => void;
-  /** Where nothing picked lists all teams, rather than asks for one. */
-  all?: boolean;
 }
 
 /** The team dropdown at the top of a calendar, always in view. */
-export function TeamPicker({ teams, colours, picked, onPick, all }: TeamPickerProps) {
-  if (teams?.length === 0) return <p>{calendarTexts.noTeams}</p>;
+export function TeamPicker({ teams, colours, picked, onPick }: TeamPickerProps) {
   return (
     <MultiSelect
       label={calendarTexts.teams}
-      empty={all ? calendarTexts.allTeams : calendarTexts.pickTeams}
+      empty={calendarTexts.allTeams}
       options={teams ?? []}
       colours={colours}
       picked={picked}
