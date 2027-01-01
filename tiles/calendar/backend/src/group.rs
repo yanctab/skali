@@ -96,12 +96,44 @@ pub fn group(
     now: DateTime<Utc>,
     margin: TimeDelta,
 ) -> Vec<GroupGame> {
-    group_within(BUDGET, events, paired, coaches, picked, now, margin).0
+    let limits = Limits::nodes(BUDGET);
+    group_within(limits, events, paired, coaches, picked, now, margin).0
 }
 
-/// [`group`] with a budget of search nodes, and the nodes that were searched.
-fn group_within(
+/// What a computation may use.
+#[derive(Clone, Copy)]
+struct Limits {
+    /// The most search nodes, over all clusters.
     budget: usize,
+    /// Search as without [`Reach`], to compare the answers.
+    #[cfg(test)]
+    unbounded: bool,
+}
+
+impl Limits {
+    fn nodes(budget: usize) -> Self {
+        Self {
+            budget,
+            #[cfg(test)]
+            unbounded: false,
+        }
+    }
+
+    /// Whether the search uses [`Reach`].
+    #[cfg(not(test))]
+    fn bounded(self) -> bool {
+        true
+    }
+
+    #[cfg(test)]
+    fn bounded(self) -> bool {
+        !self.unbounded
+    }
+}
+
+/// [`group`] within `limits`, and the search nodes that were searched.
+fn group_within(
+    limits: Limits,
     events: &[Listed],
     paired: &HashMap<String, Team>,
     coaches: &[Coach],
@@ -153,7 +185,7 @@ fn group_within(
         fixed: &fixed,
         held: &held,
         halls_allowed: &halls_allowed,
-        budget,
+        limits,
         nodes: Cell::new(0),
     };
     let mut suggested = vec![None; shared.len()];
@@ -283,6 +315,12 @@ fn other_hall(one: &Game, other: &Game) -> bool {
     !one.hall.is_empty() && !other.hall.is_empty() && one.hall != other.hall
 }
 
+/// Whether a coach who is given `other` cannot be given `game` too.
+fn apart(game: &Game, other: &Game) -> bool {
+    conflicts(game, other)
+        || (game.side == other.side && same_day(game, other) && other_hall(game, other))
+}
+
 /// Whether being at `game` too takes a coach who is at `theirs` to more halls
 /// on one of its days than `allowed`.
 fn too_many_halls(game: &Game, theirs: &[&Game], allowed: usize) -> bool {
@@ -340,10 +378,10 @@ fn clusters(games: &[&Game]) -> Vec<Vec<usize>> {
 /// The most games of a cluster that are searched in full.
 const SEARCHED: usize = 14;
 
-/// The most search nodes of one computation, over all its clusters. A million
-/// take under half a second in an optimised build, and are far more than the
-/// clusters of an ordinary season need. Without a budget, a cluster of 14 games
-/// with six or more free coaches can take from a second to hours.
+/// The most search nodes of one computation, over all its clusters, far more
+/// than the clusters of an ordinary season need. It is a safety net: where the
+/// bound of [`Reach`] is not met, as when two coaches can only take the same
+/// game, a search may still try every way.
 const BUDGET: usize = 1_000_000;
 
 /// What the search reads. Games and coaches are told by their indexes.
@@ -352,7 +390,7 @@ struct Search<'a> {
     fixed: &'a [Vec<&'a Game<'a>>],
     held: &'a [Vec<Option<(&'a Game<'a>, bool)>>],
     halls_allowed: &'a [usize],
-    budget: usize,
+    limits: Limits,
     /// The search nodes visited so far, never more than the budget.
     nodes: Cell<usize>,
 }
@@ -365,12 +403,9 @@ impl Search<'_> {
         }
         let of = self.games[game];
         let mut theirs: Vec<&Game> = given.iter().map(|&index| self.games[index]).collect();
-        let apart = theirs.iter().any(|other| {
-            conflicts(of, other)
-                || (of.side == other.side && same_day(of, other) && other_hall(of, other))
-        });
+        let excluded = theirs.iter().any(|other| apart(of, other));
         theirs.extend(&self.fixed[coach]);
-        !apart && !too_many_halls(of, &theirs, self.halls_allowed[game])
+        !excluded && !too_many_halls(of, &theirs, self.halls_allowed[game])
     }
 
     /// The game of `given` that keeps a free coach from `game`, and why.
@@ -416,7 +451,8 @@ impl Search<'_> {
         let mut given = vec![Vec::new(); self.fixed.len()];
         let mut best = (0, vec![None; cluster.len()]);
         let mut tried = Vec::with_capacity(cluster.len());
-        self.deeper(cluster, &mut given, &mut tried, 0, &mut best);
+        let reach = self.reach(cluster);
+        self.deeper(cluster, &reach, &mut given, &mut tried, 0, &mut best);
         if self.spent() {
             let greedy = self.greedy(cluster);
             if greedy.iter().flatten().count() > best.0 {
@@ -424,6 +460,39 @@ impl Search<'_> {
             }
         }
         best.1
+    }
+
+    /// What tells how many games of the cluster can still get a coach.
+    fn reach(&self, cluster: &[usize]) -> Reach {
+        let mut excludes = vec![0; cluster.len()];
+        let mut groups: Vec<u32> = Vec::new();
+        for (later, &game) in cluster.iter().enumerate() {
+            for (earlier, &other) in cluster[..later].iter().enumerate() {
+                if apart(self.games[game], self.games[other]) {
+                    excludes[later] |= 1 << earlier;
+                    excludes[earlier] |= 1 << later;
+                }
+            }
+            match groups
+                .iter_mut()
+                .find(|group| **group & !excludes[later] == 0)
+            {
+                Some(group) => *group |= 1 << later,
+                None => groups.push(1 << later),
+            }
+        }
+        let can = (0..self.fixed.len())
+            .map(|coach| {
+                (0..cluster.len())
+                    .filter(|&at| self.may_take(coach, cluster[at], &[]))
+                    .fold(0, |can, at| can | 1 << at)
+            })
+            .collect();
+        Reach {
+            excludes,
+            groups,
+            can,
+        }
     }
 
     /// Each game in order to the first coach who can take it.
@@ -444,7 +513,7 @@ impl Search<'_> {
 
     /// Whether the budget is used up.
     fn spent(&self) -> bool {
-        self.nodes.get() >= self.budget
+        self.nodes.get() >= self.limits.budget
     }
 
     /// Whether an earlier coach stands as `coach` does: with nothing given, and
@@ -462,6 +531,7 @@ impl Search<'_> {
     fn deeper(
         &self,
         cluster: &[usize],
+        reach: &Reach,
         given: &mut [Vec<usize>],
         tried: &mut Vec<Option<usize>>,
         count: usize,
@@ -477,8 +547,12 @@ impl Search<'_> {
             best.1.clone_from(tried);
             best.1.resize(cluster.len(), None);
         }
-        // None of what follows can beat the best
+        // None of what follows can beat the best. The games left are the cheaper
+        // thing to count, so they are counted first
         if count + cluster.len() - tried.len() <= best.0 {
+            return;
+        }
+        if self.limits.bounded() && count + reach.most(tried) <= best.0 {
             return;
         }
         let game = cluster[tried.len()];
@@ -486,14 +560,50 @@ impl Search<'_> {
             if !self.tried_as_another(coach, given) && self.may_take(coach, game, &given[coach]) {
                 given[coach].push(game);
                 tried.push(Some(coach));
-                self.deeper(cluster, given, tried, count + 1, best);
+                self.deeper(cluster, reach, given, tried, count + 1, best);
                 tried.pop();
                 given[coach].pop();
             }
         }
         tried.push(None);
-        self.deeper(cluster, given, tried, count, best);
+        self.deeper(cluster, reach, given, tried, count, best);
         tried.pop();
+    }
+}
+
+/// What a search of one cluster knows of which of its games can still get a
+/// coach. A set of games is bits, by their places in the cluster, which has no
+/// more than [`SEARCHED`] of them.
+struct Reach {
+    /// For each game, those that a coach who is given it cannot be given too.
+    excludes: Vec<u32>,
+    /// The games parted into groups, in each of which a coach can be given at
+    /// most one: such as those at the same moment.
+    groups: Vec<u32>,
+    /// For each coach, the games that they can take beside their own.
+    can: Vec<u32>,
+}
+
+impl Reach {
+    /// At most how many of the games after those that are `tried` can get a
+    /// coach: in each group no more than it has left, nor than there are
+    /// coaches who can still take one of them.
+    fn most(&self, tried: &[Option<usize>]) -> usize {
+        let mut open = self.can.clone();
+        for (at, coach) in tried.iter().enumerate() {
+            if let &Some(coach) = coach {
+                open[coach] &= !self.excludes[at];
+            }
+        }
+        let left = u32::MAX << tried.len();
+        self.groups
+            .iter()
+            .map(|group| {
+                let games = group & left;
+                let coaches = open.iter().filter(|&&open| open & games != 0).count();
+                coaches.min(games.count_ones() as usize)
+            })
+            .sum()
     }
 }
 
@@ -554,7 +664,7 @@ mod tests {
         let picked: Vec<_> = picked.iter().map(|team| team.to_string()).collect();
         let now = Stockholm.with_ymd_and_hms(2098, 8, 1, 0, 0, 0).unwrap();
         group_within(
-            budget,
+            Limits::nodes(budget),
             events,
             &HashMap::new(),
             coaches,
@@ -785,12 +895,169 @@ mod tests {
     }
 
     #[test]
+    fn fourteen_games_at_once_with_distinct_coaches_are_searched_far_within_the_budget() {
+        for distinct in [7, 10, 13] {
+            let (events, coaches) = all_at_once(distinct);
+            let (games, nodes) = within(BUDGET, &events, &coaches, &[]);
+            let with = games.iter().filter(|game| game.suggested.is_some()).count();
+            assert_eq!(with, distinct as usize);
+            assert!(nodes < BUDGET / 100, "{distinct} coaches: {nodes} nodes");
+        }
+    }
+
+    /// Who is suggested and what keeps the others from each game, as searched
+    /// with and without the bound, both to the end.
+    fn with_and_without_the_bound(
+        events: &[Listed],
+        coaches: &[Coach],
+        picked: &[&str],
+    ) -> [String; 2] {
+        let picked: Vec<_> = picked.iter().map(|team| team.to_string()).collect();
+        let now = Stockholm.with_ymd_and_hms(2098, 8, 1, 0, 0, 0).unwrap();
+        [false, true].map(|unbounded| {
+            let limits = Limits {
+                budget: usize::MAX,
+                unbounded,
+            };
+            let (games, _) = group_within(
+                limits,
+                events,
+                &HashMap::new(),
+                coaches,
+                &picked,
+                now.to_utc(),
+                clashes::MARGIN,
+            );
+            format!("{games:?}")
+        })
+    }
+
+    /// A game of `team` on a day of August 2098: start, end and hall.
+    fn timed(id: i64, team: &str, day: u32, times: [(u32, u32); 2], hall: &str) -> Listed {
+        let mut game = game(id, team, day, times[0], hall);
+        game.ends_at = Stockholm
+            .with_ymd_and_hms(2098, 8, day, times[1].0, times[1].1, 0)
+            .unwrap();
+        game
+    }
+
+    #[test]
+    fn the_bound_does_not_change_the_answers_on_the_clusters_of_the_route_tests() {
+        // The calendar of `tests/group.rs`, and Bo's own link there
+        let mut coaches = [coach("Kim", &["P12", "F11"]), coach("Bo", &["F11", "P9"])];
+        let events = [
+            game(1, "F11", 10, (10, 0), "North Hall"),
+            game(2, "P12", 10, (10, 0), "South Hall"),
+            game(3, "F11", 11, (10, 0), "North Hall"),
+            game(4, "P12", 11, (10, 0), "South Hall"),
+            game(5, "P9", 11, (10, 0), "West Hall"),
+        ];
+        let [new, old] = with_and_without_the_bound(&events, &coaches, &[]);
+        assert_eq!(new, old);
+        coaches[1].teams.insert("P12".into());
+        coaches[1].own.insert("P12".into());
+        let [new, old] = with_and_without_the_bound(&events, &coaches, &[]);
+        assert_eq!(new, old);
+
+        // Its days of the 10th
+        let coaches = [
+            coach("Kim", &["P14", "P14 Blue"]),
+            coach("Bo", &["P14", "P14 Blue", "F12", "Seniors"]),
+        ];
+        let crowded = |p14: u32| {
+            vec![
+                ("F12", [(9, 30), (11, 30)], "North Hall"),
+                ("P14 Blue", [(10, 0), (11, 0)], "West Hall"),
+                ("Seniors", [(10, 30), (12, 30)], "South Hall"),
+                ("P14", [(p14, 0), (p14 + 1, 0)], "North Hall"),
+            ]
+        };
+        let days = [
+            crowded(13),
+            crowded(10),
+            vec![
+                ("F12", [(10, 0), (14, 0)], "North Hall"),
+                ("P14 Blue", [(10, 0), (11, 0)], "North Hall"),
+                ("P14", [(11, 15), (12, 15)], "West Hall"),
+            ],
+            vec![
+                ("F12", [(9, 0), (17, 0)], "North Hall"),
+                ("P14", [(10, 0), (11, 0)], "North Hall"),
+                ("P14", [(15, 0), (16, 0)], "West Hall"),
+            ],
+            vec![
+                ("P14", [(10, 0), (11, 0)], ""),
+                ("F12", [(12, 0), (13, 0)], ""),
+                ("P14 Blue", [(12, 0), (13, 0)], "North Hall"),
+            ],
+        ];
+        for day in days {
+            let events: Vec<Listed> = (1..)
+                .zip(day)
+                .map(|(id, (team, times, hall))| timed(id, team, 10, times, hall))
+                .collect();
+            let [new, old] = with_and_without_the_bound(&events, &coaches, &[]);
+            assert_eq!(new, old);
+        }
+
+        // Its two cups of one town
+        let events: Vec<Listed> = (1..)
+            .zip(["P14", "P14 Blue"])
+            .map(|(id, team)| Listed {
+                kind: Kind::Cup,
+                ..game(id, team, 10, (10, 0), "North Hall, Lake Town")
+            })
+            .collect();
+        let [new, old] = with_and_without_the_bound(&events, &coaches, &[]);
+        assert_eq!(new, old);
+    }
+
+    #[test]
+    fn the_bound_does_not_change_the_answers_on_generated_clusters() {
+        // The same numbers on every run
+        let mut seed = 179_u64;
+        let mut below = move |limit: u32| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as u32 % limit
+        };
+        let teams = ["P1", "P2", "P3", "P4", "P5", "P6"];
+        let halls = ["North Hall", "South Hall", "West Hall"];
+        let picked = ["P1", "P2", "P3", "P4"];
+        for case in 0..500 {
+            // Half of the cases in one hall, where more games bear on each other
+            // and fewer coaches are held
+            let halls = &halls[..if case % 2 == 0 { 1 } else { 3 }];
+            let coaches: Vec<Coach> = (0..2 + below(4))
+                .map(|at| {
+                    let mut theirs: Vec<&str> = picked.to_vec();
+                    // P5 and P6 are their own, which may hold them
+                    theirs.extend(teams[4..].iter().filter(|_| below(3) == 0));
+                    coach(&format!("Coach {at}"), &theirs)
+                })
+                .collect();
+            let events: Vec<Listed> = (0..2 + i64::from(below(11)))
+                .map(|id| {
+                    let (hour, minute) = (10 + below(4), 15 * below(4));
+                    let times = [(hour, minute), (hour + 1, minute)];
+                    let hall = halls[below(halls.len() as u32) as usize];
+                    let team = teams[below(6) as usize];
+                    timed(id, team, 10 + below(2), times, hall)
+                })
+                .collect();
+            let [new, old] = with_and_without_the_bound(&events, &coaches, &picked);
+            assert_eq!(new, old, "case {case}");
+        }
+    }
+
+    #[test]
     fn a_search_stops_at_its_budget_and_still_gives_every_coach_a_game() {
         let (events, coaches) = all_at_once(8);
-        let (games, nodes) = within(BUDGET, &events, &coaches, &[]);
+        let (games, nodes) = within(5, &events, &coaches, &[]);
         let with = games.iter().filter(|game| game.suggested.is_some()).count();
-        // Greedy gives each coach one, and no more can be had
-        assert_eq!((nodes, with), (BUDGET, 8));
+        // Five nodes find four games with a coach; greedy gives each coach one
+        assert_eq!((nodes, with), (5, 8));
     }
 
     #[test]

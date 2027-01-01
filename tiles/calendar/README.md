@@ -520,7 +520,8 @@ keeps no coach from another game. It goes by the teams of each picked coach.
 - The search has a budget of a million steps for one answer, over all its games. When it runs out,
   the games then searched take the better of what was found and the first coach who can, and those
   after them get the first coach who can. The answer may then leave more games without a coach than
-  it has to; #179 is to make the search exact again for such cases.
+  it has to. The budget is a safety net: the search drops a way as soon as the free coaches left are
+  too few to beat the best found, also for many games at the same moment.
 - A game without a suggested coach tells of each free coach what keeps them from it, beside the
   games that they are given: the busy times overlap; else a crowded day allows one hall; else there
   is too little time between the two halls; else it is the same team in another hall that day.
