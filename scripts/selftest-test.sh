@@ -161,6 +161,9 @@ check "tile texts: a missing translation fails, naming the tile, field and langu
     "tile polls: no description in sv"
 check "tile texts: an empty plain text counts as missing in English" \
     names_what_is_missing '["en", "sv"]' "[$(jq -c '.title = ""' <<< "$whole")]" "tile news: no title in en"
+check "tile texts: a title or description of only white space counts as missing" \
+    names_what_is_missing '["en", "sv"]' "[$(jq -c '.title = " \t\n" | .descriptions.sv = "   "' <<< "$whole")]" \
+    $'tile news: no title in en\ntile news: no description in sv'
 check "tile texts: a language that is new to skali is asked of every tile" \
     names_what_is_missing '["en", "sv", "de"]' "[$whole]" \
     $'tile news: no title in de\ntile news: no description in de'
