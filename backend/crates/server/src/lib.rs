@@ -1779,14 +1779,22 @@ fn tile_grant_error(error: auth::admin::TileGrantError) -> String {
 }
 
 /// The grant the arguments name; clap lets exactly one of them through.
+/// An unknown tile is left for what is done with the grant to say.
 async fn grant_of(
     pool: &sqlx::PgPool,
+    tile_known: bool,
     kind: Option<String>,
     group: Option<String>,
     user: Option<String>,
     id: Option<i64>,
 ) -> Result<auth::access::Grant, String> {
     if let Some(id) = id {
+        let account = auth::store::user_exists(pool, id)
+            .await
+            .map_err(|error| error.to_string())?;
+        if tile_known && !account {
+            return Err("there is no such user".to_string());
+        }
         return Ok(auth::access::Grant::User(id));
     }
     if let Some(email) = user {
@@ -1822,6 +1830,7 @@ async fn admin_tiles(
     auth::store::record_tiles_seen(&pool, modules)
         .await
         .map_err(|error| error.to_string())?;
+    let known = |id: &str| modules.iter().flat_map(|m| &m.tiles).any(|t| t.id == id);
     match command {
         TilesCommand::List => {
             let tiles = auth::admin::list_tiles(&pool, modules, layout, None)
@@ -1837,7 +1846,7 @@ async fn admin_tiles(
             user,
             id,
         } => {
-            let grant = grant_of(&pool, kind, group, user, id).await?;
+            let grant = grant_of(&pool, known(&tile), kind, group, user, id).await?;
             auth::admin::grant_tile(&pool, modules, admin.id, &tile, &grant, None).await
         }
         TilesCommand::Enable { tile } => {
@@ -1853,7 +1862,7 @@ async fn admin_tiles(
             user,
             id,
         } => {
-            let grant = grant_of(&pool, kind, group, user, id).await?;
+            let grant = grant_of(&pool, known(&tile), kind, group, user, id).await?;
             auth::admin::revoke_tile(&pool, admin.id, &tile, &grant, None).await
         }
     }
@@ -3141,6 +3150,78 @@ mod tests {
                 true,
                 ["tile.revoked", "tile.granted"].map(String::from).to_vec()
             )
+        );
+    }
+
+    /// `admin tiles grant` or `revoke` with `--id`, as the admin of a build
+    /// with the one tile "board".
+    async fn admin_tiles_by_id(
+        db: &crate::testdb::TestDb,
+        revoke: bool,
+        tile: &str,
+        id: i64,
+    ) -> Result<(), String> {
+        use skali_module_api::{Permission, Rule, Tile};
+        let modules = vec![Module::new("board")
+            .tile(Tile::new("board").available_with("board.read"))
+            .permissions([Permission::new("read", Rule::LoggedIn)])];
+        let (tile, kind, group, user, id) = (tile.to_string(), None, None, None, Some(id));
+        let command = if revoke {
+            TilesCommand::Revoke {
+                tile,
+                kind,
+                group,
+                user,
+                id,
+            }
+        } else {
+            TilesCommand::Grant {
+                tile,
+                kind,
+                group,
+                user,
+                id,
+            }
+        };
+        admin_tiles(
+            Some(&db.url()),
+            "ann@club.example",
+            command,
+            &modules,
+            &PanelLayout::of_all(&modules),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    #[tokio::test]
+    async fn admin_tiles_grant_and_revoke_of_no_account_say_there_is_no_such_user() {
+        let (db, _pool) = db_with_admin().await;
+        let granted = admin_tiles_by_id(&db, false, "board", 999).await;
+        let revoked = admin_tiles_by_id(&db, true, "board", 999).await;
+        let refused = Err("there is no such user".to_string());
+        assert_eq!((granted, revoked), (refused.clone(), refused));
+    }
+
+    #[tokio::test]
+    async fn admin_tiles_of_an_unknown_tile_or_a_missing_grant_keep_their_message() {
+        let (db, pool) = db_with_admin().await;
+        let cy = auth::store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let unknown_tile = admin_tiles_by_id(&db, false, "nothing", cy).await;
+        let unknown_both = admin_tiles_by_id(&db, false, "nothing", 999).await;
+        let unknown_both_revoked = admin_tiles_by_id(&db, true, "nothing", 999).await;
+        let missing_grant = admin_tiles_by_id(&db, true, "board", cy).await;
+        let kept = Err("there is no such tile or grant".to_string());
+        assert_eq!(
+            (
+                unknown_tile,
+                unknown_both,
+                unknown_both_revoked,
+                missing_grant
+            ),
+            (kept.clone(), kept.clone(), kept.clone(), kept)
         );
     }
 
