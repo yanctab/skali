@@ -168,6 +168,32 @@ check "tile texts: a language that is new to skali is asked of every tile" \
     names_what_is_missing '["en", "sv", "de"]' "[$whole]" \
     $'tile news: no title in de\ntile news: no description in de'
 
+# In a variant repo the frontend step runs the test scripts of the repo's own
+# packages only, never those of skali's, which the workspace also lists
+runs_the_own_packages_only() { # runs_the_own_packages_only <just test args...>
+    local filters="" id
+    for id in news newsletter quiet; do
+        filters+=" --filter ./tiles/$id/frontend"
+    done
+    recipe "$@" > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    [[ "$(grep ' run --if-present test$' "$tmp/pnpm.log")" == "--dir $repo --recursive$filters run --if-present test" ]] ||
+        { cat "$tmp/pnpm.log"; return 1; }
+}
+check "just test --frontend in a variant repo runs the test scripts of its own packages only" \
+    runs_the_own_packages_only --frontend
+check "just test in a variant repo runs the test scripts of its own packages only" runs_the_own_packages_only
+
+# A variant repo with no frontend packages of its own: a folder without a
+# package.json is not one
+bare="$tmp/bare"
+mkdir -p "$bare/tiles/news/frontend"
+cp "$repo/justfile" "$bare/"
+passes_without_own_packages() {
+    repo="$bare" recipe --frontend > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    [[ ! -s "$tmp/pnpm.log" ]] || { cat "$tmp/said" "$tmp/pnpm.log"; return 1; }
+}
+check "just test --frontend passes a variant repo with no frontend packages, running none" passes_without_own_packages
+
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."
     exit 1

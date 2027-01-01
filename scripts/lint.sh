@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Format check and static analysis for the whole repo.
+# Format check and static analysis for the whole repo. Of a variant repo that is
+# its own code: skali's, under skali/, is checked in skali.
 #
 #   lint.sh [--list-old-pages]
 #
@@ -34,8 +35,25 @@ if [[ -f "$REPO_DIR/Cargo.toml" ]]; then
         [[ ! -f "$manifest" ]] || grep -qxF -- "$manifest" <<< "$members" ||
             die "$(dirname "${manifest#"$REPO_DIR"/}") is not in the members list of Cargo.toml"
     done
-    cargo fmt --all --check || die "the code is not formatted: run 'just fmt'"
-    cargo clippy --workspace --all-targets "${SKALI_NO_DEP_DEBUG[@]}" --quiet -- -D warnings
+    fmt_scope=(--all)
+    clippy_scope=(--workspace)
+    clippy_flags=()
+    # A variant repo's workspace has skali's crates too (see test.sh)
+    if [[ "$REPO_DIR" != "$SKALI_DIR" ]]; then
+        fmt_scope=()
+        for crate in $(own_crates); do
+            fmt_scope+=(-p "$crate")
+        done
+        clippy_scope=("${fmt_scope[@]}")
+        # else clippy also lints the crates of skali's that the repo's use
+        clippy_flags=(--no-deps)
+    fi
+    # Empty in a variant repo with no crates of its own
+    if ((${#fmt_scope[@]})); then
+        cargo fmt "${fmt_scope[@]}" --check || die "the code is not formatted: run 'just fmt'"
+        cargo clippy "${clippy_scope[@]}" --all-targets "${SKALI_NO_DEP_DEBUG[@]}" --quiet -- \
+            "${clippy_flags[@]}" -D warnings
+    fi
 fi
 
 mapfile -t frontend < <(frontend_folders)

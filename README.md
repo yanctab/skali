@@ -251,6 +251,8 @@ just test             all tests; every variant's tile list and panel config chec
 just test hello       the tests of one tile or crate (--rust, --frontend and
                       --no-variants narrow a run too)
 just test --smoke     only the browser smoke test (skali only)
+                      (in a variant repo, fmt, lint and the tests of crates and frontend
+                      packages cover its own code only, nothing under skali/)
 just selftest         test the recipes the way a variant repo uses them (skali only)
 just ci               the full run: lint, test, selftest (a variant's CI runs it)
 just ci-gate          what skali's CI runs: lint, then test

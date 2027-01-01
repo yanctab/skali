@@ -127,6 +127,17 @@ test_targets() {
     done
 }
 
+# The package names of the repo's own crates, one per line: those of its tiles,
+# their offer crates (ADR 0036) and its backend crates, never skali's. For a
+# variant repo, whose Cargo workspace has skali's crates too.
+own_crates() {
+    local manifest
+    for manifest in "$REPO_DIR"/tiles/*/{backend,api}/Cargo.toml "$REPO_DIR"/backend/crates/*/Cargo.toml; do
+        [[ ! -f "$manifest" ]] ||
+            sed -n 's/^name[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$manifest" | head -n 1
+    done
+}
+
 # The Postgres major version, defined here once. Scripts use it, and CI
 # must run the same one (the selftest checks the workflow).
 SKALI_POSTGRES_MAJOR=17

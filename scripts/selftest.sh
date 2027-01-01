@@ -327,6 +327,94 @@ tests_only_the_repos_own_crates() {
         { echo "cargo $(cat "$bin/args")"; return 1; }
 }
 check "just test in a variant repo runs the tests of its own crates, not skali's" tests_only_the_repos_own_crates
+# The same for the frontend, with the real pnpm: a test script in a package of
+# skali's that fails is never run
+frontend_tests_only_the_repos_own_packages() {
+    local own=tiles/clubnews/frontend/package.json theirs=skali/frontend/client/package.json status=0
+    cp -p "$own" .own-package && cp -p "$theirs" .skali-package || return 1
+    jq '.scripts.test = "echo own-package-tested"' .own-package > "$own"
+    jq '.scripts.test = "echo skali-package-tested; exit 1"' .skali-package > "$theirs"
+    just test --frontend > .frontend-test 2>&1 && grep -q '^.*own-package-tested$' .frontend-test &&
+        ! grep -q 'skali-package-tested' .frontend-test || { cat .frontend-test; status=1; }
+    mv .own-package "$own"
+    mv .skali-package "$theirs"
+    return "$status"
+}
+check "just test --frontend in a variant repo runs no test script of skali's" frontend_tests_only_the_repos_own_packages
+# lint and fmt cover the repo's own crates only. One of skali's crates in the
+# copy is left misformatted and with a clippy warning, as a variant repo cannot
+# mend it; each check puts the files back
+untidy='pub fn  untidy (v:&Vec<u8>)->usize{v.len()}'
+skali_lib=skali/backend/crates/module-api/src/lib.rs
+cp -p "$skali_lib" .skali-lib
+lint_leaves_out_skalis_crates() {
+    local status=0
+    echo "$untidy" >> "$skali_lib"
+    just lint || status=1
+    cp .skali-lib "$skali_lib" && touch "$skali_lib"
+    return "$status"
+}
+check "just lint in a variant repo checks its own crates only, not skali's" lint_leaves_out_skalis_crates
+lint_leaves_out_listed_skali_crates() {
+    local status=0
+    cp -p Cargo.toml .workspace
+    sed -i 's|^members = \[$|&\n    "skali/backend/crates/module-api",|' Cargo.toml
+    grep -q 'skali/backend/crates/module-api' Cargo.toml && lint_leaves_out_skalis_crates || status=1
+    mv .workspace Cargo.toml
+    return "$status"
+}
+check "just lint leaves out skali's crates also when Cargo.toml lists them as members" \
+    lint_leaves_out_listed_skali_crates
+# The offer crate of an own tile (ADR 0036) is one of the repo's own crates
+own_offer_crate() { # own_offer_crate: a crate in tiles/clubnews/api, listed
+    mkdir -p tiles/clubnews/api/src
+    printf '[package]\nname = "tile-clubnews-api"\nversion = "0.0.0"\nedition = "2021"\n' > tiles/clubnews/api/Cargo.toml
+    sed -i 's|^members = \[$|&\n    "tiles/clubnews/api",|' Cargo.toml
+}
+lint_checks_the_repos_own_crates() { # lint_checks_the_repos_own_crates <source> <message>
+    local status=0
+    cp -p Cargo.toml .workspace && cp -p Cargo.lock .repo-lock || return 1
+    own_offer_crate
+    echo "$1" > tiles/clubnews/api/src/lib.rs
+    ! just lint > .own-lint 2>&1 && grep -q -- "$2" .own-lint || { cat .own-lint; status=1; }
+    mv .workspace Cargo.toml
+    mv .repo-lock Cargo.lock
+    rm -r tiles/clubnews/api
+    return "$status"
+}
+check "just lint in a variant repo fails on a misformatted crate of its own" \
+    lint_checks_the_repos_own_crates "$untidy" "the code is not formatted"
+check "just lint in a variant repo fails on a clippy warning in a crate of its own" \
+    lint_checks_the_repos_own_crates 'pub fn untidy(v: &Vec<u8>) -> usize {
+    v.len()
+}' "ptr.arg"
+lint_passes_without_own_crates() {
+    local copy status=0
+    copy="$(mktemp -d)"
+    printf "import '%s/skali/skali.just'\n" "$PWD" > "$copy/justfile"
+    printf '[workspace]\nresolver = "2"\nmembers = []\n' > "$copy/Cargo.toml"
+    env -C "$copy" just lint || status=1
+    rm -rf "$copy"
+    return "$status"
+}
+check "just lint passes a variant repo whose Cargo.toml has no crates of its own" lint_passes_without_own_crates
+fmt_leaves_skali_alone() {
+    local status=0
+    echo "$untidy" >> "$skali_lib"
+    cp "$skali_lib" .skali-untidy
+    cp -p Cargo.toml .workspace && cp -p Cargo.lock .repo-lock || return 1
+    own_offer_crate
+    echo "$untidy" > tiles/clubnews/api/src/lib.rs
+    just fmt && cmp "$skali_lib" .skali-untidy || { echo "fmt changed skali's crate"; status=1; }
+    grep -q '^pub fn untidy(v: &Vec<u8>) -> usize {$' tiles/clubnews/api/src/lib.rs ||
+        { echo "fmt left the repo's own crate as it was"; status=1; }
+    mv .workspace Cargo.toml
+    mv .repo-lock Cargo.lock
+    rm -r tiles/clubnews/api
+    cp .skali-lib "$skali_lib" && touch "$skali_lib"
+    return "$status"
+}
+check "just fmt in a variant repo changes nothing under skali/, and formats its own crates" fmt_leaves_skali_alone
 check "describe lists the new tile's route with its permission" new_tile_route_is_described
 # Debug info: line tables for the workspace's own crates, none for dependencies
 variant_build_keeps_less_debug_info() {
