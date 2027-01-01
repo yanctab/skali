@@ -42,9 +42,11 @@ make_key() {
 
 edit_secrets() {
     local file config="$REPO_DIR/.sops.yaml" private status=0
-    require sops
+    require sops age-keygen
     file="$(secrets_file "$1")" || exit 1
     require_key
+    # sops also finds keys of its own, and would open the editor with one of them
+    [[ ! -f "$file" ]] || require_recipient "$file"
     [[ -f "$config" ]] || die "$config is missing: it names the public keys the secrets are encrypted to.
 This line, with your public key from 'age-keygen -y $SKALI_AGE_KEY_FILE', is enough:
 

@@ -298,6 +298,20 @@ chmod 600 "$key"
 refuses "secrets-check of a deployment without secrets names the file" \
     "$repo/deploy/demo-production/secrets.enc.env is missing" checks demo-production
 
+# just secrets-edit with a key the file is not encrypted to: sops would find the
+# default key by itself and open the editor all the same
+mkdir -p "$tmp/other"
+command age-keygen -o "$tmp/other/key" 2> /dev/null
+reset_cluster
+rm -f "$EDITED"
+refuses "secrets-edit with a key that is not a recipient says which key the file wants" \
+    "encrypted to $(command age-keygen -y "$key" | cut -c1-24)" \
+    env PATH="$tmp/bin:$PATH" CONTENT="" SOPS_AGE_KEY_FILE="$tmp/other/key" just secrets-edit club
+check "and which key file holds another one, and what to do" \
+    bash -c 'grep -qF "$0 holds another key" "$1" && grep -qF "Put your copy of the right key there" "$1"' \
+    "$tmp/other/key" "$tmp/refusal"
+check "and starts neither sops nor the editor" bash -c '! grep -q "^sops " "$0" && [[ ! -e "$1" ]]' "$STATE/calls" "$EDITED"
+
 # In skali's own repo the rehearsal's secrets are in deploy/production
 own="$tmp/own"
 mkdir -p "$own/deploy/production"
