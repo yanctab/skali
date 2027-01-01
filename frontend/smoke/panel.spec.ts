@@ -420,11 +420,20 @@ test("teams are picked in a dropdown, by keyboard, and are found again", async (
       if (!answer.ok) throw new Error(await answer.text());
     }
   });
-  await page.goto("/calendar/team");
+  // The other tests read the Club calendar as the same user, at the same time:
+  // the filter saved here is kept in this page, so that it narrows no one else's
+  let saved: unknown = null;
+  await page.route("**/api/modules/calendar/filter", (route) => {
+    if (route.request().method() !== "PUT") return route.fulfill({ json: { filter: saved } });
+    saved = route.request().postDataJSON();
+    return route.fulfill({ status: 204 });
+  });
+
+  await page.goto("/calendar");
   await page.getByRole("tab", { name: "List" }).click();
   const control = page.getByRole("button", { name: /^Teams/ });
   const list = page.getByRole("dialog", { name: "Teams" });
-  await expect(control).toHaveText("Pick teams");
+  await expect(control).toHaveText("All teams");
 
   await control.focus();
   await page.keyboard.press("Enter");
@@ -449,9 +458,9 @@ test("teams are picked in a dropdown, by keyboard, and are found again", async (
   await expect(control).toHaveText("Otters,Ravens");
   await control.click();
   await list.getByRole("button", { name: "Clear all" }).click();
-  await expect(control).toHaveText("Pick teams");
+  await expect(control).toHaveText("All teams");
   await expect(list).toBeVisible();
-  await page.getByRole("heading", { name: "Team calendar" }).click();
+  await page.getByRole("heading", { name: "Club calendar" }).click();
   await expect(list).toBeHidden();
 });
 

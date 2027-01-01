@@ -81,8 +81,5 @@ it("says in the closed part how many filters narrow the list", () => {
     filtersLabel(noFilter, {}),
     filtersLabel({ ...noFilter, season: "HT-27", club: false }, {}),
     filtersLabel(all, {}),
-    // The team calendar asks for its team
-    filtersLabel({ ...noFilter, teams: ["P12"] }, { needsTeam: true }),
-    filtersLabel(all, { needsTeam: true }),
-  ]).toEqual(["Filters", "Filters (2)", "Filters (5)", "Filters", "Filters (4)"]);
+  ]).toEqual(["Filters", "Filters (2)", "Filters (5)"]);
 });

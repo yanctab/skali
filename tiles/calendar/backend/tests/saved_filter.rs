@@ -42,33 +42,22 @@ fn a_filter_is_saved_per_user_and_per_tile() {
     run(async {
         let (app, admin) = app().await;
         let other = app.user("member@club.example").await;
-        for tile in ["calendar", "team-calendar", "games"] {
+        for tile in ["calendar", "games"] {
             app.grant_to_user(tile, "member@club.example").await;
         }
         app.send(&admin, "PUT", "/filter", filter("P12")).await;
-        app.send(&admin, "PUT", "/team/filter", filter("F11")).await;
         app.send(&admin, "PUT", "/games/filter", filter("P9")).await;
         app.send(&other, "PUT", "/filter", filter("F9")).await;
         let mut kept = Vec::new();
         for (caller, path) in [
             (&admin, "/filter"),
-            (&admin, "/team/filter"),
             (&admin, "/games/filter"),
             (&other, "/filter"),
-            (&other, "/team/filter"),
+            (&other, "/games/filter"),
         ] {
             kept.push(saved(&app, caller, path).await["teams"][0].clone());
         }
-        assert_eq!(
-            kept,
-            [
-                json!("P12"),
-                json!("F11"),
-                json!("P9"),
-                json!("F9"),
-                Value::Null
-            ]
-        );
+        assert_eq!(kept, [json!("P12"), json!("P9"), json!("F9"), Value::Null]);
     });
 }
 
@@ -77,13 +66,14 @@ fn saving_no_filter_clears_the_saved_one() {
     run(async {
         let (app, admin) = app().await;
         app.send(&admin, "PUT", "/filter", filter("P12")).await;
-        app.send(&admin, "PUT", "/team/filter", filter("F11")).await;
+        app.send(&admin, "PUT", "/games/filter", filter("F11"))
+            .await;
         let reset = app.send(&admin, "PUT", "/filter", Value::Null).await;
         assert_eq!(
             (
                 reset.status,
                 saved(&app, &admin, "/filter").await,
-                saved(&app, &admin, "/team/filter").await
+                saved(&app, &admin, "/games/filter").await
             ),
             (204, Value::Null, filter("F11"))
         );
@@ -94,12 +84,12 @@ fn saving_no_filter_clears_the_saved_one() {
 fn the_filter_routes_answer_only_a_logged_in_caller_who_may_read_the_tile() {
     run(async {
         let (app, _) = app().await;
-        for tile in ["calendar", "team-calendar", "games"] {
+        for tile in ["calendar", "games"] {
             app.grant_to_public(tile).await;
         }
         let visitor = app.anonymous();
         // Each user is granted one tile only, in the order of the paths
-        let paths = ["/filter", "/team/filter", "/games/filter"];
+        let paths = ["/filter", "/games/filter"];
         let mut statuses = Vec::new();
         for path in paths {
             statuses.push((
@@ -107,13 +97,12 @@ fn the_filter_routes_answer_only_a_logged_in_caller_who_may_read_the_tile() {
                 app.send(&visitor, "PUT", path, filter("P12")).await.status,
             ));
         }
-        assert_eq!(statuses, [(401, 401); 3], "a visitor, on public tiles");
+        assert_eq!(statuses, [(401, 401); 2], "a visitor, on public tiles");
 
         let (app, _) = common::app().await;
         let mut opened = Vec::new();
         for (email, tile) in [
             ("cal@club.example", "calendar"),
-            ("tea@club.example", "team-calendar"),
             ("gus@club.example", "games"),
         ] {
             let user = app.user(email).await;
@@ -126,7 +115,7 @@ fn the_filter_routes_answer_only_a_logged_in_caller_who_may_read_the_tile() {
             }
         }
         let (yes, no) = ((200, 204), (403, 403));
-        assert_eq!(opened, [yes, no, no, no, yes, no, no, no, yes]);
+        assert_eq!(opened, [yes, no, no, yes]);
     });
 }
 

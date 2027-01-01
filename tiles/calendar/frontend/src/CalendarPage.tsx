@@ -98,8 +98,6 @@ export interface Preset {
   clubSwitch?: boolean;
   /** Set where the teams are picked at the top of the page, not in the filters. */
   teamPicker?: boolean;
-  /** Where nothing is read before a team is picked. */
-  needsTeam?: boolean;
   /** Set where the games that clash are marked. */
   clashes?: boolean;
   /** The view the page opens in. */
@@ -371,17 +369,12 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   // As a text, so that the list is not read again when the seasons arrive
   const now = today(timezone);
   const start = startDay(filter.season, seasons, now);
-  const waiting = preset.needsTeam === true && filter.teams.length === 0;
 
   useEffect(() => {
     if (!restored) return;
     const asked = ++list.current;
     loading.current = false;
     setFailed(false);
-    if (waiting) {
-      setListed(null);
-      return;
-    }
     read(filter, start, false, 0).then(
       ({ events, more }) => {
         if (asked !== list.current) return;
@@ -393,13 +386,11 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         if (asked === list.current) setFailed(true);
       },
     );
-  }, [read, filter, start, now, waiting, restored, changed]);
+  }, [read, filter, start, now, restored, changed]);
 
   const date = picked ?? start;
   const path =
-    !restored || view === "list" || waiting
-      ? null
-      : periodPath(preset.list, period(view, date), filter);
+    !restored || view === "list" ? null : periodPath(preset.list, period(view, date), filter);
 
   useEffect(() => {
     if (!path) return;
@@ -842,10 +833,9 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
           )}
           <Panel>
             {/* A club without teams has none to pick from, and lists its events */}
-            {preset.teamPicker && (preset.needsTeam || teams?.length !== 0) && (
+            {preset.teamPicker && teams?.length !== 0 && (
               <div className="mb-4">
                 <TeamPicker
-                  all={!preset.needsTeam}
                   colours={colours}
                   teams={teams}
                   picked={filter.teams}
@@ -933,7 +923,6 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
             />
           ) : (
             <>
-              {waiting && <p>{calendarTexts.pickTeamAbove}</p>}
               {view === "list" && listed && events.length === 0 && (
                 <p>{emptyText(preset.noun, listed.filter, preset)}</p>
               )}
@@ -1029,23 +1018,6 @@ export const clubCalendar: Preset = {
 /** `/calendar`: every event of the club. */
 export function CalendarPage(props: TilePageProps) {
   return <Calendar {...props} preset={clubCalendar} />;
-}
-
-export const teamCalendar: Preset = {
-  heading: () => ({ title: calendarTexts.teamTitle, lead: calendarTexts.teamLead }),
-  prefix: "/team",
-  list: "/team/events",
-  noun: "events",
-  teamPicker: true,
-  needsTeam: true,
-  // The club events are always in it
-  clubSwitch: false,
-  view: "week",
-};
-
-/** `/calendar/team`: the picked teams' events and the club events. */
-export function TeamCalendarPage(props: TilePageProps) {
-  return <Calendar {...props} preset={teamCalendar} />;
 }
 
 const schedule: Preset = {

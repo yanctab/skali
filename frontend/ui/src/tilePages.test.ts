@@ -5,11 +5,7 @@ import { createElement as h, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
-import {
-  CalendarPage,
-  GameSchedulePage,
-  TeamCalendarPage,
-} from "../../../tiles/calendar/frontend/src/CalendarPage";
+import { CalendarPage, GameSchedulePage } from "../../../tiles/calendar/frontend/src/CalendarPage";
 import { Background } from "../../../tiles/calendar/frontend/src/post/Background";
 import { LookSection } from "../../../tiles/calendar/frontend/src/post/LookSection";
 import { Templates } from "../../../tiles/calendar/frontend/src/post/Templates";
@@ -99,7 +95,6 @@ const teamSource = { address: "", coach_headings: [], other_headings: [], pause_
 describe("a tile's page", () => {
   it.each<[string, ComponentType<typeof page>]>([
     ["Club calendar", CalendarPage],
-    ["Team calendar", TeamCalendarPage],
     ["Game schedule", GameSchedulePage],
     ["Sync calendar", SyncPage],
     ["Weekend post", WeekendPostPage],

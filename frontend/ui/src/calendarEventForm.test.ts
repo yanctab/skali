@@ -161,9 +161,9 @@ it("asks the calendar, not the panel, whether the reader may change events", asy
     asked.push(String(input));
     return Response.json({ may_edit: true });
   });
-  expect([await readMayEdit(client, "calendar", "/team"), asked]).toEqual([
+  expect([await readMayEdit(client, "calendar", "/games"), asked]).toEqual([
     true,
-    ["/api/modules/calendar/team/may-edit"],
+    ["/api/modules/calendar/games/may-edit"],
   ]);
 });
 
@@ -177,8 +177,6 @@ it("fills in the day, the time and the team of the view", () => {
   expect([
     filled({}),
     filled({}, {}, "16:00"),
-    // The team calendar, with two teams picked
-    filled({ teams: ["P12", "F11"] }, { needsTeam: true }),
     // The club calendar, filtered to one team, and to two
     filled({ teams: ["P12"], kinds: ["practice"] }),
     filled({ teams: ["P12", "F11"] }),
@@ -188,7 +186,6 @@ it("fills in the day, the time and the team of the view", () => {
   ]).toEqual([
     ["event", at("18:00"), at("19:00"), ""],
     ["event", at("16:00"), at("17:00"), ""],
-    ["event", at("18:00"), at("19:00"), "P12"],
     ["practice", at("18:00"), at("19:00"), "P12"],
     ["event", at("18:00"), at("19:00"), ""],
     ["match", at("18:00"), at("19:00"), ""],
