@@ -1,14 +1,8 @@
-import { expect, logIn, test, type Page } from "./fixtures";
+import { asAdmin, expect, test, type Page } from "./fixtures";
 
 // The calendar, in what only a browser does: the keys of a list, and what a
 // window's width makes of a page.
 test.use({ viewport: { width: 1440, height: 900 } });
-
-/** Logged in, once the panel says so. */
-async function asAdmin(page: Page) {
-  await logIn(page);
-  await expect(page.getByRole("banner").locator("button[aria-expanded]")).toBeVisible();
-}
 
 /** A write of the panel's own, to set a test up. */
 async function send(page: Page, path: string, body: object, method = "POST") {
