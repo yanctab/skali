@@ -189,20 +189,29 @@ function Team({ name, colour }: { name: string; colour?: TeamColour }) {
 
 /** The answer to the tag: what the event is. */
 function MarkGame({ event, onMark }: { event: CalendarEvent; onMark: Changes["onMark"] }) {
-  // One answer only: a second press would be refused
-  const [marking, setMarking] = useState(false);
+  // One answer only: a second press would be refused. Holds the answer given
+  const [marking, setMarking] = useState<boolean | null>(null);
   function mark(game: boolean) {
-    setMarking(true);
-    void onMark(event, game).finally(() => setMarking(false));
+    setMarking(game);
+    void onMark(event, game).finally(() => setMarking(null));
   }
   return (
     <div className="flex flex-col gap-2">
       <Hint>{calendarTexts.markHint(event.home ?? "", event.away ?? "")}</Hint>
       <div className="flex flex-wrap gap-2">
-        <Button aria-disabled={marking} onClick={() => mark(true)}>
+        <Button
+          aria-disabled={marking !== null}
+          aria-busy={marking === true}
+          onClick={() => mark(true)}
+        >
           {calendarTexts.markGame}
         </Button>
-        <Button variant="secondary" aria-disabled={marking} onClick={() => mark(false)}>
+        <Button
+          variant="secondary"
+          aria-disabled={marking !== null}
+          aria-busy={marking === false}
+          onClick={() => mark(false)}
+        >
           {calendarTexts.markNotGame}
         </Button>
       </div>
@@ -220,6 +229,7 @@ function TakeBackMark({ event, onMark }: { event: CalendarEvent; onMark: Changes
         variant="secondary"
         // Once only: a waiting button takes no press
         aria-disabled={taking}
+        aria-busy={taking}
         onClick={() => {
           setTaking(true);
           void onMark(event, null).finally(() => setTaking(false));

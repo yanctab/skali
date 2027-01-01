@@ -1,6 +1,6 @@
 import { test as base, type Page } from "@playwright/test";
 
-export { expect, type Page } from "@playwright/test";
+export { expect, type Locator, type Page } from "@playwright/test";
 
 /**
  * Playwright's `test`, with every request of the browser sent by Node instead.

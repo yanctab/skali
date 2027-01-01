@@ -1,4 +1,4 @@
-import { expect, logIn, test, type Page } from "./fixtures";
+import { expect, logIn, test, type Locator, type Page } from "./fixtures";
 
 // Where the keyboard focus is while a change is saved and after it: only a
 // browser takes the focus off a control that is disabled or removed.
@@ -29,6 +29,11 @@ async function hold(page: Page, url: string, method: string, made?: object) {
   return { writes: () => writes, answer: () => answer() };
 }
 
+/** Whether a button says to a screen reader that it is busy. */
+async function busy(button: Locator, is = true) {
+  await expect(button).toHaveAttribute("aria-busy", String(is));
+}
+
 /** A write of the panel's own, to set a test up. */
 async function send<T>(page: Page, path: string, body?: object, method = "POST"): Promise<T> {
   return page.evaluate(
@@ -50,12 +55,13 @@ async function invite(page: Page, email: string, name: string) {
   return answer.user.id;
 }
 
-/** Waits: the focus stays and the button says it cannot be used. */
+/** Waits: the focus stays, and the button is dimmed and says it cannot be used. */
 async function waitsWithFocus(page: Page, name: string) {
   const button = page.locator(":focus");
   await expect(button).toHaveAccessibleName(name);
   await expect(button).toHaveAttribute("aria-disabled", "true");
   await expect(button).not.toHaveAttribute("disabled");
+  await expect(button).toHaveCSS("opacity", "0.6");
 }
 
 test("a user's buttons keep the focus while they save, and Delete leaves it in the list", async ({
@@ -431,6 +437,8 @@ test('the buttons that answer "may be a game" wait with the focus', async ({ pag
   await yes.press("Enter");
   await expect.poll(mark.writes).toBe(1);
   await waitsWithFocus(page, "Mark as game");
+  await busy(yes);
+  await busy(no, false);
   await page.keyboard.press("Enter");
   await page.keyboard.press("Space");
   await no.press("Enter");
@@ -452,11 +460,14 @@ test("the Save of the requests for new times keeps the focus and saves once", as
   await button.press("Enter");
   await expect.poll(save.writes).toBe(1);
   await waitsWithFocus(page, "Save");
+  await busy(button);
   await page.keyboard.press("Enter");
   await page.keyboard.press("Space");
   await page.getByRole("spinbutton").press("Enter");
   save.answer();
   await expect(button).toHaveAttribute("aria-disabled", "false");
+  await expect(button).toHaveCSS("opacity", "1");
+  await busy(button, false);
   expect(save.writes()).toBe(1);
 });
 
@@ -490,6 +501,7 @@ test("Save draft and Remove draft wait with the focus", async ({ page }) => {
   await save.press("Enter");
   await expect.poll(first.writes).toBe(1);
   await waitsWithFocus(page, "Save draft");
+  await busy(save);
   await page.keyboard.press("Enter");
   await page.keyboard.press("Space");
   await details.getByLabel("Date").press("Enter");
@@ -506,6 +518,8 @@ test("Save draft and Remove draft wait with the focus", async ({ page }) => {
   await expect.poll(first.writes).toBe(2);
   await remove.press("Enter");
   await waitsWithFocus(page, "Remove draft");
+  await busy(save);
+  await busy(remove, false);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   first.answer();
   await expect(change).toBeFocused();
@@ -516,6 +530,8 @@ test("Save draft and Remove draft wait with the focus", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: "Remove draft" }).press("Enter");
   await expect.poll(removal.writes).toBe(1);
   await waitsWithFocus(page, "Remove draft");
+  await busy(remove);
+  await busy(save, false);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await save.press("Enter");
@@ -525,10 +541,15 @@ test("Save draft and Remove draft wait with the focus", async ({ page }) => {
   expect(removal.writes()).toBe(1);
 });
 
-// The server has nobody to mail here, so the answer that it was sent is made
-test("Send request waits with the focus, which then goes to what was sent", async ({ page }) => {
+/** How many times a screen reader finds `line` on the page. */
+async function timesSaid(page: Page, line: string) {
+  return (await page.getByRole("main").ariaSnapshot()).split(line).length - 1;
+}
+
+/** Presses Send request on a draft of `team`'s, and holds the answer back. */
+async function sendingRequest(page: Page, team: string, day: string) {
   await asAdmin(page);
-  const game = await addGame(page, "Send side", "2094-06-01");
+  const game = await addGame(page, team, day);
   type Draft = { id: number };
   await send(
     page,
@@ -556,14 +577,37 @@ test("Send request waits with the focus, which then goes to what was sent", asyn
   await button.press("Enter");
   await expect.poll(sending.writes).toBe(1);
   await waitsWithFocus(page, "Send request");
+  await busy(button);
   await page.keyboard.press("Enter");
   await page.keyboard.press("Space");
-  // The server still has the drafts, which a real send would have taken
-  for (const { id } of drafts) {
-    await send(page, `/api/modules/calendar/games/requests/${id}`, undefined, "DELETE");
+  /** Answers that it was sent. */
+  async function answer() {
+    // The server still has the drafts, which a real send would have taken
+    for (const { id } of drafts) {
+      await send(page, `/api/modules/calendar/games/requests/${id}`, undefined, "DELETE");
+    }
+    sending.answer();
   }
-  sending.answer();
+  return { button, writes: sending.writes, answer };
+}
+
+// The server has nobody to mail here, so the answer that it was sent is made
+test("Send request waits with the focus, which then goes to what was sent", async ({ page }) => {
+  const { button, writes, answer } = await sendingRequest(page, "Send side", "2094-06-01");
+  await answer();
   await expect(button).toHaveCount(0);
-  await expect(page.locator("div:focus")).toContainText("Sent to Someone");
-  expect(sending.writes()).toBe(1);
+  await expect(page.locator("div:focus")).toHaveAccessibleName(/Sent to Someone/);
+  expect(await timesSaid(page, "Sent to Someone")).toBe(1);
+  expect(writes()).toBe(1);
+});
+
+test("what was sent is said once also to one who has moved on", async ({ page }) => {
+  const { button, answer } = await sendingRequest(page, "Moved side", "2094-08-01");
+  const tab = page.getByRole("tab", { name: "List" });
+  await tab.focus();
+  await answer();
+  await expect(button).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Sent to Someone" })).toHaveCount(1);
+  await expect(tab).toBeFocused();
+  expect(await timesSaid(page, "Sent to Someone")).toBe(1);
 });

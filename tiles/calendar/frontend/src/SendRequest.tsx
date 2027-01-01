@@ -1,6 +1,6 @@
 import { ApiError } from "@skali/client";
-import { Button, Hint, Message, Panel, focusWhenGone, type TilePageProps } from "@skali/kit";
-import { useRef, useState } from "react";
+import { Button, Hint, Message, Panel, type TilePageProps } from "@skali/kit";
+import { useEffect, useRef, useState } from "react";
 import { RemoveQuestion, SuggestionVerdict } from "./AskForNewTime";
 import { DraftList } from "./DraftList";
 import { removeDraft, type Draft, type Verdict } from "./requests";
@@ -99,19 +99,26 @@ export function ToAsk({ client, moduleId, drafts, onOpen, onChanged }: ToAskProp
   // A draft that has been removed elsewhere since is no longer in the way
   const inTheWay = blocked.filter((one) => drafts.some((draft) => draft.id === one.id));
   const sent = sentTo === null ? "" : calendarTexts.requestSent(sentTo);
-  // Where the focus goes when the drafts are sent, and Send request with them
+  // Where the focus goes when the drafts are sent, and Send request with them.
+  // What was sent is then read as the box's name, and is not said besides
   const outcome = useRef<HTMLDivElement>(null);
+  const [toBox, setToBox] = useState(false);
+  useEffect(() => {
+    if (toBox) outcome.current?.focus();
+  }, [toBox]);
 
   async function send(button: HTMLElement) {
     setWaiting(true);
     setSentTo(null);
+    setToBox(false);
     setRefused(null);
     setBlocked([]);
     try {
       const answer = await client.postModule<Answer>(moduleId, "/games/requests/send", {});
       if ("blocked" in answer) setBlocked(answer.blocked);
       else {
-        focusWhenGone(button, () => [outcome.current]);
+        // Not from one who has moved on since the press
+        setToBox([button, document.body].some((here) => here === document.activeElement));
         setSentTo(answer.to);
       }
       onChanged();
@@ -137,10 +144,10 @@ export function ToAsk({ client, moduleId, drafts, onOpen, onChanged }: ToAskProp
     <>
       {/* There from the start, so that a screen reader hears it fill */}
       <p role="status" className="sr-only">
-        {sent}
+        {!toBox && sent}
       </p>
       {sent && (
-        <div ref={outcome} tabIndex={-1} role="group" aria-label={sent}>
+        <div ref={outcome} tabIndex={-1} role="group" aria-label={toBox ? sent : undefined}>
           <Panel>
             <p aria-hidden>{sent}</p>
           </Panel>
@@ -152,7 +159,11 @@ export function ToAsk({ client, moduleId, drafts, onOpen, onChanged }: ToAskProp
           {refused && <Message>{refused}</Message>}
           <div className="flex flex-col items-start gap-2">
             <Hint>{calendarTexts.sendHint}</Hint>
-            <Button aria-disabled={waiting} onClick={(event) => void send(event.currentTarget)}>
+            <Button
+              aria-disabled={waiting}
+              aria-busy={waiting}
+              onClick={(event) => void send(event.currentTarget)}
+            >
               {calendarTexts.sendRequest}
             </Button>
           </div>

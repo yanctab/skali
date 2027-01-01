@@ -183,7 +183,8 @@ export function AskForm(props: AskFormProps) {
   const [comment, setComment] = useState(draft?.comment ?? "");
   // Once a save was tried, what is missing is said
   const [tried, setTried] = useState(false);
-  const [waiting, setWaiting] = useState(false);
+  // What is being done with the draft, while it is
+  const [waiting, setWaiting] = useState<"save" | "remove" | null>(null);
   const [unsaved, setUnsaved] = useState(false);
   const [unremoved, setUnremoved] = useState(false);
   // The verdicts, and the rows they are of
@@ -231,7 +232,7 @@ export function AskForm(props: AskFormProps) {
       setTried(true);
       return;
     }
-    setWaiting(true);
+    setWaiting("save");
     const sent = event.currentTarget;
     try {
       await saveDraft(client, moduleId, game.id, rows, comment);
@@ -239,21 +240,21 @@ export function AskForm(props: AskFormProps) {
       onSaved();
     } catch {
       setUnsaved(true);
-      setWaiting(false);
+      setWaiting(null);
     }
   }
 
   async function remove(id: number) {
     setUnsaved(false);
     setUnremoved(false);
-    setWaiting(true);
+    setWaiting("remove");
     try {
       await removeDraft(client, moduleId, id);
       if (removeButton.current) focusWhenGone(removeButton.current, () => [opener?.()]);
       onRemoved();
     } catch {
       setUnremoved(true);
-      setWaiting(false);
+      setWaiting(null);
     }
   }
 
@@ -347,7 +348,7 @@ export function AskForm(props: AskFormProps) {
       {/* By the button that was pressed, which is at the foot of a long form */}
       {unremoved && <Message>{calendarTexts.draftNotRemoved}</Message>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" aria-disabled={waiting}>
+        <Button type="submit" aria-disabled={waiting !== null} aria-busy={waiting === "save"}>
           {calendarTexts.saveDraft}
         </Button>
         <Button variant="quiet" onClick={onCancel}>
@@ -359,7 +360,8 @@ export function AskForm(props: AskFormProps) {
             <Button
               ref={removeButton}
               variant="quiet"
-              aria-disabled={waiting}
+              aria-disabled={waiting !== null}
+              aria-busy={waiting === "remove"}
               onClick={removing.ask}
             >
               {calendarTexts.removeDraft}
