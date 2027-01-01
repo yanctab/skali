@@ -18,8 +18,8 @@ variant="${1:-}"
 [[ -n "$variant" ]] || die "usage: just build <variant> [--release]   (variants: $(variants | tr '\n' ' '))"
 shift
 
-# --default-panel is set by dev.sh when it was given no variant: build with
-# panel-skali.json
+# --default-panel is set by dev.sh when it was given no variant and
+# panel-skali.json exists: build with panel-skali.json
 panel_flags=()
 panel_note=false
 program_only=false

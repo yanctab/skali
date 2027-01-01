@@ -1278,7 +1278,9 @@ panel-init` writes the file in the justfile's folder, with every tile of
 the build in declaration order and a placeholder name; the variant builds
 with it as it is. It never overwrites a file. `panel-skali.json` is used only when
 no variant is given (`just dev`); it does not stand in for a variant
-without its own file. A build looks in the folder `just` was invoked
+without its own file. Where there is no `panel-skali.json`, as in a
+variant repo that has none, `just dev` uses the panel config of the
+variant it serves. A build looks in the folder `just` was invoked
 from, then in the justfile's folder, takes the first match, and stops if
 there is none.
 

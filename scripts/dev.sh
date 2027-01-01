@@ -4,7 +4,8 @@
 #
 #   dev.sh [variant]     (default: the repo's only variant, else demo)
 #
-# Without a variant the panel config is panel-skali.json.
+# Without a variant the panel config is panel-skali.json, or the chosen
+# variant's own where there is no panel-skali.json.
 #
 # The frontend is served on the port of SKALI_PUBLIC_URL and the program
 # listens on SKALI_ADDR: with those and SKALI_DATABASE_URL a second copy runs
@@ -14,7 +15,9 @@ source "$(dirname "$0")/lib.sh"
 variant="${1:-}"
 panel_flags=()
 if [[ -z "$variant" ]]; then
-    panel_flags=(--default-panel)
+    if [[ -f "$INVOCATION_DIR/panel-skali.json" || -f "$REPO_DIR/panel-skali.json" ]]; then
+        panel_flags=(--default-panel)
+    fi
     all="$(variants)"
     [[ -n "$all" ]] || die "no variants: there is no .json file in $REPO_DIR/variants"
     if [[ "$(wc -l <<< "$all")" -eq 1 ]]; then

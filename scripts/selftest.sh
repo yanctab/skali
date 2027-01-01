@@ -831,6 +831,25 @@ no_config_names_file_and_folders() {
 check "without a panel config the build stops and names the file and both directories" no_config_names_file_and_folders
 mv panel-club.away panel-club.json
 rm panel-skali.json
+
+# no panel-skali.json: a variant repo need not have one
+no_variant_falls_back_to_the_variants_panel() {
+    # stops at the database, after the build
+    ! SKALI_DATABASE_URL=no-database PATH="$fake/bin:$PATH" just dev > .dev-output 2>&1 || return 1
+    local name
+    name="$(target/variant/club/debug/skali describe --json | jq -r '.panel.name')"
+    [[ "$name" == "Example Club" ]] || { cat .dev-output; return 1; }
+}
+check "without panel-skali.json, just dev without a variant uses the variant's panel config" \
+    no_variant_falls_back_to_the_variants_panel
+
+# a named variant never takes panel-skali.json in place of its own file
+panel_config panel-skali.json "No variant given" hello
+mv panel-club.json panel-club.away
+refuses "just dev <variant> does not fall back to panel-skali.json" "no panel config: panel-club.json is neither" \
+    env SKALI_DATABASE_URL=no-database PATH="$fake/bin:$PATH" just dev club
+mv panel-club.away panel-club.json
+rm panel-skali.json
 PATH="$fake/bin:$PATH" just db-down > /dev/null
 
 # Which variant `just dev` starts without a name. One variant is the check of
