@@ -279,7 +279,8 @@ pub fn list_game_clashes() -> Tool {
                     "type": "boolean",
                     "description": "With two or more coaches: also group, the matches that need \
                                     one of them, each with the suggested coach, who is free, \
-                                    who is busy and no_coach where none can take it. Only for \
+                                    who is busy, why a free one is not given it (taken) and \
+                                    no_coach where none can take it. Only for \
                                     a logged-in caller"
                 },
                 "from": { "type": "string", "description": "The first day, as 2027-08-31" },

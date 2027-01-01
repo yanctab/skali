@@ -195,9 +195,14 @@ fn between(one: &Game, other: &Game) -> Option<Mark> {
     by_times(one, other)
 }
 
+/// Whether the busy times of the two overlap.
+pub(crate) fn overlap(one: &Game, other: &Game) -> bool {
+    one.busy_from < other.busy_to && other.busy_from < one.busy_to
+}
+
 /// The clash of two teams' games by their times, whoever coaches them.
 pub(crate) fn by_times(one: &Game, other: &Game) -> Option<Mark> {
-    if one.busy_from < other.busy_to && other.busy_from < one.busy_to {
+    if overlap(one, other) {
         let known = !one.hall.is_empty() && !other.hall.is_empty();
         return Some(if known { Mark::Clash } else { Mark::NotFinal });
     }

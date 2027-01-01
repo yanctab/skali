@@ -588,6 +588,11 @@ export const sv: typeof en = {
   freeCoaches: (names: string) => `Lediga: ${names}`,
   freeButTaken: (names: string) =>
     `Lediga: ${names}, men upptagna av en annan av gruppens matcher samtidigt`,
+  hallTaken: (names: string) =>
+    `Lediga: ${names}, men redan i en annan hall den dagen (en dag med många matcher tillåter en hall)`,
+  tightTaken: (names: string) => `Lediga: ${names}, men för tätt inpå en annan av gruppens matcher`,
+  teamHallsTaken: (names: string) =>
+    `Lediga: ${names}, men med samma lag i en annan hall den dagen`,
   noneFree: "Ingen av ledarna är ledig",
   busyCoach: (name: string) => `Upptagen: ${name}`,
   anotherHall: "Annan hall samma dag",
