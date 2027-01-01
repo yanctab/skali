@@ -303,6 +303,21 @@ refuses_a_time_not_covered() {
 }
 check "db-restore refuses a time that the backups do not cover, and says which they cover" refuses_a_time_not_covered
 
+# The script has said what is wrong: just's "recipe failed" line would only name
+# a line of skali.just. The exit code stays the script's
+ends_with_the_scripts_words() {
+    local code=0
+    cp "$skali/skali.just" "$repo/"
+    printf "import 'skali.just'\n" > "$repo/justfile"
+    running
+    (cd "$repo" && env STATE="$state" PATH="$tmp/bin:$PATH" XDG_DATA_HOME="$data" SOPS_AGE_KEY_FILE="$tmp/age-key" \
+        just db-restore demo-production --to 2026-12-19T00:00:00Z) > "$tmp/said" 2>&1 || code=$?
+    [[ "$code" == 1 ]] || { echo "exit code $code"; said; return 1; }
+    says_all "error: the backups do not cover" || return 1
+    ! grep -q 'recipe .* failed' "$tmp/said" || { said; return 1; }
+}
+check "just db-restore ends with the script's error, and just adds no line" ends_with_the_scripts_words
+
 # one backup and no log written after it: only where the backup ended
 one_backup() { # one_backup [when the log was last written]
     running
