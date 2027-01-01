@@ -190,9 +190,15 @@ test("a file field keeps the focus and opens nothing while it uploads", async ({
   await expect(field).toBeFocused();
 });
 
-// Reset only fills in the form, so it has no write to wait for
+// Reset only fills in the form, so it has no write to wait for. The colours are the
+// whole server's, and panel.spec.ts saves and reads them while this runs: Save and
+// Undo are answered here and never reach the server
 test("Save, Reset and Undo on the Theme page keep the focus", async ({ page }) => {
   await asAdmin(page);
+  // So there is an Undo button, also where nothing was saved yet
+  await page.route("**/api/admin/theme/undo", (route) =>
+    route.fulfill({ json: { available: true } }),
+  );
   await page.goto("/admin/theme");
   const save = page.getByRole("button", { name: "Save", exact: true });
   const reset = page.getByRole("button", { name: "Reset to defaults" });
@@ -201,7 +207,7 @@ test("Save, Reset and Undo on the Theme page keep the focus", async ({ page }) =
   // A change, so that there is something to save and to undo
   await page.getByLabel("Dark surface (hero)").fill("#17402f");
 
-  const saving = await hold(page, "**/api/admin/theme", "PATCH");
+  const saving = await hold(page, "**/api/admin/theme", "PATCH", {});
   await save.press("Enter");
   await expect.poll(saving.writes).toBe(1);
   await waitsWithFocus(page, "Save");
@@ -216,7 +222,7 @@ test("Save, Reset and Undo on the Theme page keep the focus", async ({ page }) =
   await page.keyboard.press("Tab");
   await expect(undo).toBeFocused();
 
-  const undoing = await hold(page, "**/api/admin/theme/undo", "POST");
+  const undoing = await hold(page, "**/api/admin/theme/undo", "POST", {});
   await undo.press("Enter");
   await expect.poll(undoing.writes).toBe(1);
   await waitsWithFocus(page, "Undo last save");
