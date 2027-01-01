@@ -184,6 +184,44 @@ test("a file field keeps the focus and opens nothing while it uploads", async ({
   await expect(field).toBeFocused();
 });
 
+// Reset only fills in the form, so it has no write to wait for
+test("Save, Reset and Undo on the Theme page keep the focus", async ({ page }) => {
+  await asAdmin(page);
+  await page.goto("/admin/theme");
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  const reset = page.getByRole("button", { name: "Reset to defaults" });
+  const undo = page.getByRole("button", { name: "Undo last save" });
+  const status = page.getByRole("status").filter({ hasText: /\S/ });
+  // A change, so that there is something to save and to undo
+  await page.getByLabel("Dark surface (hero)").fill("#17402f");
+
+  const saving = await hold(page, "**/api/admin/theme", "PATCH");
+  await save.press("Enter");
+  await expect.poll(saving.writes).toBe(1);
+  await waitsWithFocus(page, "Save");
+  saving.answer();
+  await expect(status).toHaveText("Saved.");
+  await expect(save).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(reset).toBeFocused();
+
+  await reset.press("Enter");
+  await expect(reset).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(undo).toBeFocused();
+
+  const undoing = await hold(page, "**/api/admin/theme/undo", "POST");
+  await undo.press("Enter");
+  await expect.poll(undoing.writes).toBe(1);
+  await waitsWithFocus(page, "Undo last save");
+  undoing.answer();
+  await expect(status).toHaveText("The previous colours are back.");
+  await expect(undo).toBeFocused();
+  // The sample below comes next
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("group", { name: "Sample" }).locator(":focus")).toHaveCount(1);
+});
+
 // A tile's page: its form is sent neither by Enter in the field nor by its
 // button while it saves
 test("the Hello settings send once, and their button keeps the focus", async ({ page }) => {
