@@ -114,6 +114,9 @@ rekey_secrets() {
         die "$deployment is the rehearsal of production: its secrets are rekeyed only with --production as well"
 
     require_private_key
+    # not find_key's refusal: a new key could not read what the old one locked
+    [[ -z "$old" || -f "$old" ]] || die "there is no file $old, given with --old-key.
+Give the path of the old key file"
     [[ -z "$old" ]] || (SKALI_AGE_KEY_FILE="$old" && require_private_key)
     [[ -f "$file" ]] || die "$file is missing: $deployment has no secrets; 'just secrets-edit $deployment' makes them"
     # the key that reads the file as it is now

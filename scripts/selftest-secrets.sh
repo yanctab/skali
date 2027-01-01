@@ -440,6 +440,12 @@ refuses "secrets-rekey with a wrong --old-key says that the given key cannot rea
     just secrets-rekey club --old-key "$wrong"
 check "without the --old-key hint" bash -c '! grep -qF "After a changed key" "$0"' "$tmp/refusal"
 check "and changes nothing" cmp "$tmp/before" "$secrets"
+gone="$tmp/no-such-key"
+refuses "secrets-rekey with an --old-key that does not exist names --old-key and the path" \
+    "there is no file $gone, given with --old-key" just secrets-rekey club --old-key "$gone"
+check "without pointing to secrets-key, which cannot make an old key" \
+    bash -c '! grep -qF "just secrets-key" "$0"' "$tmp/refusal"
+check "and changes nothing" cmp "$tmp/before" "$secrets"
 reset_cluster
 check "secrets-rekey encrypts the secrets anew, for the keys of .sops.yaml only" rekeys
 rekey_shows_nothing() { ! grep -q 'not-a-real-secret\|AGE-SECRET-KEY' "$STATE/calls" "$tmp/said"; }
@@ -461,6 +467,7 @@ cp "$secrets" "$tmp/before"
 unchanged() { cmp "$tmp/before" "$secrets"; }
 mv "$key" "$key.away"
 refuses "secrets-rekey without the age key says so" "the age key is missing: $key" just secrets-rekey club
+check "and still says how to make a first one" grep -qF "make a first one with 'just secrets-key'" "$tmp/refusal"
 check "and changes nothing" unchanged
 mv "$key.away" "$key"
 for file in "$key" "$old"; do
