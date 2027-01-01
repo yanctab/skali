@@ -28,6 +28,7 @@ import {
   type WrittenEvent,
 } from "./eventFields";
 import { FilterControls, SchedulePicks, TeamPicker } from "./FilterControls";
+import { FilterUnsaved } from "./FilterUnsaved";
 import { GamesWithoutCoach } from "./Group";
 import { OwnLinks } from "./OwnLinks";
 import { RequestsOfGame } from "./RequestFacts";
@@ -63,7 +64,7 @@ import {
   useSent,
   withMoved,
 } from "./requests";
-import { afterReset, savedCalendar, type Shown } from "./savedFilter";
+import { afterReset, reportedSaves, savedCalendar, type Shown } from "./savedFilter";
 import {
   clashMarks,
   day,
@@ -204,6 +205,9 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     () => savedCalendar(client, moduleId, tileId, preset.prefix),
     [client, moduleId, tileId, preset.prefix],
   );
+  // Set when the filter or the view could not be saved
+  const [filterUnsaved, setFilterUnsaved] = useState(false);
+  const saves = useMemo(() => reportedSaves(saved, setFilterUnsaved), [saved]);
   // The calendar's, which says what day today is
   const [timezone, setTimezone] = useState<string>();
   // Set when there is nothing, or not all, to filter by
@@ -410,9 +414,9 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     };
   }, [client, moduleId, preset.noun, path, filter.links, changed]);
 
-  /** A save that fails leaves the page as it is: the next change saves again. */
+  /** A save that fails leaves what is shown as it is, and the page says so. */
   function save(shown: Shown | null) {
-    saved.save(shown).catch(() => {});
+    void saves.save(shown);
   }
 
   /** A change of the season goes to where that season's list starts. */
@@ -430,23 +434,22 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   function changeLinks(links: OwnLink[]) {
     const next = { ...filter, links };
     setFilter(next);
-    saved.save({ filter: next, view }).then(
-      () => {
-        setLinksUnsaved(false);
-        setChanged((count) => count + 1);
-        readCoaches(client, moduleId).then(
-          (coaches) =>
-            setFilter((now) => {
-              const kept = stillThere(now, null, null, coaches);
-              // The same object where nothing is dropped, so that nothing is read again
-              return kept.coaches.length === now.coaches.length ? now : kept;
-            }),
-          () => setUnlisted(true),
-        );
-      },
+    // The links have words of their own for a save that fails
+    void saves.save({ filter: next, view }, true).then((kept) => {
       // The marks of a logged-in reader would leave the new links out
-      () => setLinksUnsaved(true),
-    );
+      setLinksUnsaved(!kept);
+      if (!kept) return;
+      setChanged((count) => count + 1);
+      readCoaches(client, moduleId).then(
+        (coaches) =>
+          setFilter((now) => {
+            const kept = stillThere(now, null, null, coaches);
+            // The same object where nothing is dropped, so that nothing is read again
+            return kept.coaches.length === now.coaches.length ? now : kept;
+          }),
+        () => setUnlisted(true),
+      );
+    });
   }
 
   function changeView(changed: View) {
@@ -880,6 +883,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
             </details>
           </Panel>
           {/* Nothing stands above the first panel, where the band is */}
+          <FilterUnsaved unsaved={filterUnsaved} onRetry={() => save({ filter, view })} />
           {(failed || unlisted) && <Message>{words.unread}</Message>}
           {refused && <Message>{refused}</Message>}
           {unchecked && <Message>{calendarTexts.clashesUnread}</Message>}

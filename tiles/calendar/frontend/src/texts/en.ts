@@ -698,4 +698,9 @@ export const en = {
   startMissing: "Give a start time.",
   answerFailed: "The request could not be answered. Reload the page to see where it stands.",
   blockedOpen: "The game already has an open request.",
+
+  // The saved filter
+  filterUnsaved:
+    "Your filter and view could not be saved. Save again, or they are lost when you leave the page.",
+  saveAgain: "Save again",
 };

@@ -18,6 +18,31 @@ export function afterReset(filter: Filter, view: View): { filter: Filter; saved:
   return { filter: left, saved: left.links.length > 0 ? { filter: left, view } : null };
 }
 
+/**
+ * The saves of a calendar page, which says when one fails and until one works. A caller with words
+ * of its own for that passes `quiet`.
+ */
+export function reportedSaves(
+  calendar: { save(shown: Shown | null): Promise<void> },
+  report: (unsaved: boolean) => void,
+) {
+  return {
+    /** Never rejects: true when it is saved. */
+    save(shown: Shown | null, quiet = false): Promise<boolean> {
+      return calendar.save(shown).then(
+        () => {
+          report(false);
+          return true;
+        },
+        () => {
+          if (!quiet) report(true);
+          return false;
+        },
+      );
+    },
+  };
+}
+
 /** How it is written, on the server and in the browser alike. */
 interface Saved {
   teams: string[];
@@ -58,7 +83,14 @@ export function savedCalendar(
 ) {
   const path = `${prefix}/filter`;
   let user: ReturnType<typeof client.me> | undefined;
-  const loggedIn = async () => (await (user ??= client.me())) !== null;
+  // An answer that failed is not kept, so that a later save asks again
+  const loggedIn = async () => {
+    user ??= client.me().catch((error: unknown) => {
+      user = undefined;
+      throw error;
+    });
+    return (await user) !== null;
+  };
   // One save at a time, so that the last change is the one that is kept
   let saving: Promise<void> = Promise.resolve();
 
