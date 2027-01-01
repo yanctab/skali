@@ -1,3 +1,4 @@
+import { setLanguage } from "@skali/kit/language";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
@@ -47,10 +48,11 @@ const clashes: Clashes = {
         ...derby,
         free: ["Bo Ek"],
         busy: [{ coach: "Kim Berg", game: away, hall: false }],
+        taken: [],
         suggested: "Bo Ek",
         no_coach: false,
       },
-      { ...final, free: [], busy: [], suggested: null, no_coach: true },
+      { ...final, free: [], busy: [], taken: [], suggested: null, no_coach: true },
     ],
   },
 };
@@ -131,7 +133,7 @@ it("says that no coach can take a game, and why each is busy", () => {
   const busy = [{ coach: "Kim Berg", game: away, hall: true }];
   const html = facts(final, {
     ...clashes,
-    group: { games: [{ ...final, free: [], busy, suggested: null, no_coach: true }] },
+    group: { games: [{ ...final, free: [], busy, taken: [], suggested: null, no_coach: true }] },
   });
   expect(
     [
@@ -142,10 +144,96 @@ it("says that no coach can take a game, and why each is busy", () => {
   ).toEqual([]);
 });
 
+/** The final without a coach, Bo being free but given the away game. */
+const kept = (why: "time" | "hall_limit" | "tight" | "team_halls"): Clashes => ({
+  ...clashes,
+  group: {
+    games: [
+      {
+        ...final,
+        free: ["Bo Ek"],
+        busy: [],
+        taken: [{ coach: "Bo Ek", game: away, why }],
+        suggested: null,
+        no_coach: true,
+      },
+    ],
+  },
+});
+
+it("tells a free coach's hall limit with their other game, and no overlap", () => {
+  const html = facts(final, kept("hall_limit"));
+  expect([
+    html.includes(
+      "Free: Bo Ek, but already in another hall that day (a crowded day allows one hall)",
+    ),
+    html.includes("Suggested coach: Bo Ek"),
+    html.includes("Away"),
+    html.includes("at the same time"),
+  ]).toEqual([true, true, true, false]);
+});
+
+it("says at the same time of a free coach held back by an overlap", () => {
+  const html = facts(final, kept("time"));
+  expect([
+    html.includes("Free: Bo Ek, but busy with another of the group&#x27;s games at the same time"),
+    html.includes("another hall"),
+  ]).toEqual([true, false]);
+});
+
+it.each([
+  ["tight", "en", "Free: Bo Ek, but too close in time to another of the group&#x27;s games"],
+  ["tight", "sv", "Lediga: Bo Ek, men för tätt inpå en annan av gruppens matcher"],
+  ["team_halls", "en", "Free: Bo Ek, but with the same team in another hall that day"],
+  ["team_halls", "sv", "Lediga: Bo Ek, men med samma lag i en annan hall den dagen"],
+] as const)("tells %s in %s with the other game, and no overlap", (why, language, line) => {
+  setLanguage(language);
+  const html = facts(final, kept(why));
+  setLanguage("en");
+  expect([html.includes(line), html.includes("Away"), html.includes("samtidigt")]).toEqual([
+    true,
+    true,
+    false,
+  ]);
+  expect(html).not.toContain("at the same time");
+});
+
+it("says only who is free where nothing is told of them", () => {
+  const told = kept("time");
+  told.group!.games[0]!.taken = [];
+  const html = facts(final, told);
+  expect([html.includes("Free: Bo Ek"), html.includes("at the same time")]).toEqual([true, false]);
+});
+
+it("tells both reasons in Swedish", () => {
+  setLanguage("sv");
+  const said = [facts(final, kept("time")), facts(final, kept("hall_limit"))];
+  setLanguage("en");
+  expect([
+    said[0]!.includes("men upptagna av en annan av gruppens matcher samtidigt"),
+    said[1]!.includes(
+      "Lediga: Bo Ek, men redan i en annan hall den dagen (en dag med många matcher tillåter en hall)",
+    ),
+  ]).toEqual([true, true]);
+});
+
+it("opens a taken coach's other game from Show that game", () => {
+  let shown: unknown;
+  const element = GameGroup({
+    event: final,
+    group: kept("hall_limit").group!,
+    onShow: (game) => (shown = game),
+  });
+  buttons(element)[0]!.props.onClick();
+  expect(shown).toEqual(away);
+});
+
 it("says that an own link's game is not counted as without a coach", () => {
   const html = facts(final, {
     ...clashes,
-    group: { games: [{ ...final, free: [], busy: [], suggested: null, no_coach: false }] },
+    group: {
+      games: [{ ...final, free: [], busy: [], taken: [], suggested: null, no_coach: false }],
+    },
   });
   expect(html).toContain("Own link: not counted as without a coach");
 });

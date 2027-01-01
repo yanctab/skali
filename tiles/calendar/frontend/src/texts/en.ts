@@ -576,6 +576,12 @@ export const en = {
   freeCoaches: (names: string) => `Free: ${names}`,
   freeButTaken: (names: string) =>
     `Free: ${names}, but busy with another of the group's games at the same time`,
+  hallTaken: (names: string) =>
+    `Free: ${names}, but already in another hall that day (a crowded day allows one hall)`,
+  tightTaken: (names: string) =>
+    `Free: ${names}, but too close in time to another of the group's games`,
+  teamHallsTaken: (names: string) =>
+    `Free: ${names}, but with the same team in another hall that day`,
   noneFree: "None of the coaches is free",
   busyCoach: (name: string) => `Busy: ${name}`,
   anotherHall: "Another hall the same day",

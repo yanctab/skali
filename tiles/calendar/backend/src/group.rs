@@ -31,6 +31,30 @@ pub struct Busy {
     pub hall: bool,
 }
 
+/// Why a free coach is not given a game beside those that they are given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(crate = "skali_module_api::serde", rename_all = "snake_case")]
+pub enum Why {
+    /// The two are at the same time.
+    Time,
+    /// A crowded day allows one hall.
+    HallLimit,
+    /// Too little time between the two, whose halls differ or are not known.
+    Tight,
+    /// One team's games in two halls on a day.
+    TeamHalls,
+}
+
+/// A free coach who is not given a game, for one that they are given.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Taken {
+    pub coach: String,
+    /// Their suggested game that is in the way.
+    pub game: Listed,
+    pub why: Why,
+}
+
 /// A game that needs one of the coaches.
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
@@ -41,6 +65,8 @@ pub struct GroupGame {
     pub free: Vec<String>,
     pub busy: Vec<Busy>,
     pub suggested: Option<String>,
+    /// Told only of a game without a suggested coach.
+    pub taken: Vec<Taken>,
     /// Never so for a team that a coach has only as an own link.
     pub no_coach: bool,
 }
@@ -134,15 +160,34 @@ fn group_within(
             suggested[game] = coach;
         }
     }
+    let mut given: Vec<Vec<usize>> = vec![Vec::new(); coaches.len()];
+    for (game, coach) in suggested.iter().enumerate() {
+        if let &Some(coach) = coach {
+            given[coach].push(game);
+        }
+    }
     let games = shared
         .iter()
         .enumerate()
         .map(|(index, game)| {
             let mut free = Vec::new();
             let mut busy = Vec::new();
-            for (coach, held) in coaches.iter().zip(&held[index]) {
+            let mut taken = Vec::new();
+            for (number, (coach, held)) in coaches.iter().zip(&held[index]).enumerate() {
                 match held {
-                    None => free.push(coach.name.clone()),
+                    None => {
+                        free.push(coach.name.clone());
+                        if suggested[index].is_some() {
+                            continue;
+                        }
+                        if let Some((other, why)) = search.taken(number, index, &given[number]) {
+                            taken.push(Taken {
+                                coach: coach.name.clone(),
+                                game: by_id[&shared[other].id].clone(),
+                                why,
+                            });
+                        }
+                    }
                     Some((other, hall)) => busy.push(Busy {
                         coach: coach.name.clone(),
                         game: by_id[&other.id].clone(),
@@ -155,6 +200,7 @@ fn group_within(
                 game: by_id[&game.id].clone(),
                 free,
                 busy,
+                taken,
                 no_coach: suggested.is_none() && !own_link(coaches, team(game)),
                 suggested,
             }
@@ -323,6 +369,38 @@ impl Search<'_> {
         });
         theirs.extend(&self.fixed[coach]);
         !apart && !too_many_halls(of, &theirs, self.halls_allowed[game])
+    }
+
+    /// The game of `given` that keeps a free coach from `game`, and why.
+    fn taken(&self, coach: usize, game: usize, given: &[usize]) -> Option<(usize, Why)> {
+        let of = self.games[game];
+        let theirs = given.iter().map(|&index| self.games[index]);
+        let theirs: Vec<&Game> = theirs.chain(self.fixed[coach].iter().copied()).collect();
+        // One team's games in one hall may overlap
+        let at_once = |&index: &usize| {
+            let other = self.games[index];
+            clashes::overlap(of, other) && (of.side != other.side || other_hall(of, other))
+        };
+        if let Some(other) = given.iter().copied().find(at_once) {
+            return Some((other, Why::Time));
+        }
+        if self.halls_allowed[game] == 1 && too_many_halls(of, &theirs, 1) {
+            let elsewhere = |&index: &usize| {
+                same_day(of, self.games[index]) && other_hall(of, self.games[index])
+            };
+            let other = given.iter().copied().find(elsewhere)?;
+            return Some((other, Why::HallLimit));
+        }
+        let tight = |&index: &usize| conflicts(of, self.games[index]);
+        if let Some(other) = given.iter().copied().find(tight) {
+            return Some((other, Why::Tight));
+        }
+        let elsewhere = |&index: &usize| {
+            let other = self.games[index];
+            of.side == other.side && same_day(of, other) && other_hall(of, other)
+        };
+        let other = given.iter().copied().find(elsewhere)?;
+        Some((other, Why::TeamHalls))
     }
 
     /// A coach, or none, for each game of the cluster: in a small cluster so

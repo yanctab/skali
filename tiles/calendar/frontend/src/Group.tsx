@@ -1,16 +1,31 @@
 import { Badge, Button, Panel, Row, RowList, SectionTitle } from "@skali/kit";
 import { Lead } from "./Clashes";
-import { gameTitle, type CalendarEvent, type Group, type GroupGame } from "./schedule";
+import { gameTitle, type CalendarEvent, type Group, type GroupGame, type Why } from "./schedule";
 import { calendarTexts } from "./texts";
 
-/** Whether the game has a coach to go by, and who is free. */
-function verdict({ free, suggested, no_coach }: GroupGame): string[] {
+/** Who is free, in a line for each thing that keeps them from the game. */
+function whoIsFree({ free, taken }: GroupGame): string[] {
   const t = calendarTexts;
-  const names = free.join(", ");
-  if (suggested) return [t.suggestedCoach(suggested), t.freeCoaches(names)];
-  // Free, but given to another of the games at the same time
-  const who = names ? t.freeButTaken(names) : t.noneFree;
-  return [no_coach ? t.noCoachCan : t.ownLinkNotCounted, who];
+  if (free.length === 0) return [t.noneFree];
+  const lines: Record<Why, (names: string) => string> = {
+    time: t.freeButTaken,
+    hall_limit: t.hallTaken,
+    tight: t.tightTaken,
+    team_halls: t.teamHallsTaken,
+  };
+  const whyOf = (name: string) => taken.find(({ coach }) => coach === name)?.why;
+  return [undefined, ...(Object.keys(lines) as Why[])].flatMap((why) => {
+    const names = free.filter((name) => whyOf(name) === why).join(", ");
+    return names ? [why ? lines[why](names) : t.freeCoaches(names)] : [];
+  });
+}
+
+/** Whether the game has a coach to go by, and who is free. */
+function verdict(game: GroupGame): string[] {
+  const t = calendarTexts;
+  const { free, suggested, no_coach } = game;
+  if (suggested) return [t.suggestedCoach(suggested), t.freeCoaches(free.join(", "))];
+  return [no_coach ? t.noCoachCan : t.ownLinkNotCounted, ...whoIsFree(game)];
 }
 
 interface GameGroupProps {
@@ -23,19 +38,38 @@ interface GameGroupProps {
 export function GameGroup({ event, group, onShow }: GameGroupProps) {
   const game = group.games.find(({ id }) => id === event.id);
   if (!game) return null;
-  const [first, second] = verdict(game);
+  const [first, ...rest] = verdict(game);
+  const inTheWay = [
+    // An overlap is told by its line alone
+    ...game.taken
+      .filter(({ why }) => why !== "time")
+      .map(({ coach, game: other }) => ({
+        coach,
+        other,
+        title: calendarTexts.suggestedCoach(coach),
+        hall: false,
+      })),
+    ...game.busy.map(({ coach, game: other, hall }) => ({
+      coach,
+      other,
+      title: calendarTexts.busyCoach(coach),
+      hall,
+    })),
+  ];
   return (
     <section className="flex flex-col gap-2">
       <SectionTitle as="h3">{calendarTexts.pickedCoaches}</SectionTitle>
       <p className="font-semibold">{first}</p>
-      <p>{second}</p>
-      {game.busy.length > 0 && (
+      {rest.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+      {inTheWay.length > 0 && (
         <RowList>
-          {game.busy.map(({ coach, game: other, hall }) => (
+          {inTheWay.map(({ coach, other, title, hall }) => (
             <Row
               key={coach}
               lead={<Lead game={other} />}
-              title={calendarTexts.busyCoach(coach)}
+              title={title}
               marks={<Badge>{other.team}</Badge>}
             >
               <p>{gameTitle(other)}</p>

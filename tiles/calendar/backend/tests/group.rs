@@ -114,3 +114,116 @@ fn a_game_of_a_team_a_picked_coach_has_by_an_own_link_only_is_never_without_a_co
         );
     });
 }
+
+/// The calendar where Kim coaches P14 and P14 Blue and Bo those, F12 and
+/// Seniors, with these games of the 10th: team, start, end and hall. And its
+/// admin.
+async fn the_10th(games: &[(&str, &str, &str, &str)]) -> (TestApp, Caller) {
+    let mut teams = vec![
+        team(1, "P14", &["Kim Berg", "Bo Ek"]),
+        team(2, "P14 Blue", &["Kim Berg", "Bo Ek"]),
+        team(3, "F12", &["Bo Ek"]),
+        team(4, "Seniors", &["Bo Ek"]),
+    ];
+    for coach in teams.iter_mut().flat_map(|team| &mut team.coaches) {
+        coach.user = Some(if coach.name == "Kim Berg" { 5 } else { 6 });
+    }
+    let app = with_teams(teams).await;
+    let admin = app.admin().await;
+    accounts(&app, &[(5, "Kim Berg"), (6, "Bo Ek")]).await;
+    for (team, from, to, hall) in games {
+        let event = json!({
+            "kind": "match", "team": team, "title": "A game", "venue": hall,
+            "starts_at": format!("2098-08-10T{from}"), "ends_at": format!("2098-08-10T{to}")
+        });
+        let added = app.send(&admin, "POST", "/events", event).await;
+        assert_eq!(added.status, 201, "{}", added.body);
+    }
+    (app, admin)
+}
+
+/// A crowded day: Bo is in two halls with F12 and Seniors, so Kim is given P14
+/// Blue in a third and cannot take P14, which starts at `p14`.
+async fn crowded_day(p14: &str, until: &str) -> (TestApp, Caller) {
+    the_10th(&[
+        ("F12", "09:30", "11:30", "North Hall"),
+        ("P14 Blue", "10:00", "11:00", "West Hall"),
+        ("Seniors", "10:30", "12:30", "South Hall"),
+        ("P14", p14, until, "North Hall"),
+    ])
+    .await
+}
+
+/// What keeps the free coaches of `team`'s game from it: each one's name, why,
+/// and the team of their game in the way.
+fn taken(body: &Value, team: &str) -> Vec<Value> {
+    let games = body["group"]["games"].as_array().expect("group");
+    let game = games.iter().find(|game| game["team"] == team).expect(team);
+    let taken = game["taken"].as_array().expect("taken");
+    taken
+        .iter()
+        .map(|taken| json!([taken["coach"], taken["why"], taken["game"]["team"]]))
+        .collect()
+}
+
+#[test]
+fn a_free_coach_held_back_by_the_hall_limit_is_told_so_with_that_game() {
+    run(async {
+        let (app, admin) = crowded_day("13:00", "14:00").await;
+        let answer = app.get(&admin, BOTH).await;
+        assert_eq!(
+            taken(&answer.body, "P14"),
+            [json!(["Kim Berg", "hall_limit", "P14 Blue"])]
+        );
+    });
+}
+
+#[test]
+fn a_free_coach_whose_other_game_overlaps_is_told_the_time_also_on_a_crowded_day() {
+    run(async {
+        let (app, admin) = crowded_day("10:00", "11:00").await;
+        let answer = app.get(&admin, BOTH).await;
+        assert_eq!(
+            taken(&answer.body, "P14"),
+            [json!(["Kim Berg", "time", "P14 Blue"])]
+        );
+    });
+}
+
+#[test]
+fn a_free_coach_with_too_little_time_between_two_halls_is_told_it_is_tight() {
+    run(async {
+        // P14 starts a quarter after P14 Blue ends; F12 holds Bo
+        let (app, admin) = the_10th(&[
+            ("F12", "10:00", "14:00", "North Hall"),
+            ("P14 Blue", "10:00", "11:00", "North Hall"),
+            ("P14", "11:15", "12:15", "West Hall"),
+        ])
+        .await;
+        let answer = app.get(&admin, BOTH).await;
+        assert_eq!(
+            taken(&answer.body, "P14"),
+            [json!(["Kim Berg", "tight", "P14 Blue"])]
+        );
+    });
+}
+
+#[test]
+fn a_free_coach_given_the_team_in_another_hall_is_told_so() {
+    run(async {
+        let (app, admin) = the_10th(&[
+            ("F12", "09:00", "17:00", "North Hall"),
+            ("P14", "10:00", "11:00", "North Hall"),
+            ("P14", "15:00", "16:00", "West Hall"),
+        ])
+        .await;
+        let answer = app.get(&admin, BOTH).await;
+        let games = answer.body["group"]["games"].as_array().expect("group");
+        let second = games.iter().find(|game| game["venue"] == "West Hall");
+        let taken = &second.expect("the second game")["taken"][0];
+        assert_eq!(
+            json!([taken["coach"], taken["why"], taken["game"]["venue"]]),
+            json!(["Kim Berg", "team_halls", "North Hall"])
+        );
+    });
+}

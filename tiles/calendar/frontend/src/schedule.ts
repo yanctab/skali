@@ -63,11 +63,16 @@ export interface Clashes {
   group?: Group;
 }
 
+/** Why a free coach is not given a game beside those that they are given. */
+export type Why = "time" | "hall_limit" | "tight" | "team_halls";
+
 /** A game that needs one of the picked coaches. */
 export interface GroupGame extends CalendarEvent {
   free: string[];
   /** Who cannot, each with their game that is in the way. */
   busy: { coach: string; game: CalendarEvent; hall: boolean }[];
+  /** Who is free, but not given this game, each with the one they are given. */
+  taken: { coach: string; game: CalendarEvent; why: Why }[];
   suggested: string | null;
   no_coach: boolean;
 }

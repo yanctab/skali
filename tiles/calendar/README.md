@@ -453,7 +453,7 @@ The game schedule's routes are its own, so that its grant opens nothing else.
 |---|---|---|
 | `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing. It also takes `coach`, any number of times, a name of `GET /games/coaches`: those coaches' games are listed with those of `team`, without games of no team (a visitor's `coach` is passed over); and `clashes=true`, `other_halls=true` and `no_coach=true`, the three boxes (`clashes_invalid`, `other_halls_invalid` and `no_coach_invalid` for another value than `true` or `false`). `no_coach` is passed over with fewer than two coaches. `requests=true` is the box [Requests](#handling-requests) (`requests_invalid` for another value) |
 | `POST /games` | `calendar.games.read` | as `GET /games`, with the same parameters, and a body `{"links": [{"coach", "team"}]}`: a visitor's [own links](#own-links), which count where a box is ticked. `400 {"reason": "link_invalid"}` when the body cannot be read; a logged-in user's is passed over |
-| `GET /games/clashes` | `calendar.games.read` | `200 {"games", "coaches", "count"}`: the coming games that [clash](#clashes), the earliest first, each as `GET /games` gives it with `clash`, its mark (`clash`, `tight` or `not-final`), and `clashes`, a list of `{"with", "mark", "coaches"}`: the other game's `id` and the shared coaches' names. `coaches` holds each team's coaches under the calendar's name of it. To a visitor both `coaches` are empty. It takes the parameters of `GET /games` but the boxes: with a `coach`, only the clashes of the checked coaches are told (see [the picks](#picks-on-the-game-schedule)), and `count` is `{"games", "clashing"}`: the coming games that the parameters list, not cancelled, and how many of them clash. With two or more coaches it also has `group`, see [Group mode](#group-mode): `{"games": [...]}`, the listed games that need a coach, each as `GET /games` gives it with `free` (names), `busy` (`{"coach", "game", "hall"}`: their game in the way, and whether it is the hall and not the time), `suggested` (a name, or null) and `no_coach` |
+| `GET /games/clashes` | `calendar.games.read` | `200 {"games", "coaches", "count"}`: the coming games that [clash](#clashes), the earliest first, each as `GET /games` gives it with `clash`, its mark (`clash`, `tight` or `not-final`), and `clashes`, a list of `{"with", "mark", "coaches"}`: the other game's `id` and the shared coaches' names. `coaches` holds each team's coaches under the calendar's name of it. To a visitor both `coaches` are empty. It takes the parameters of `GET /games` but the boxes: with a `coach`, only the clashes of the checked coaches are told (see [the picks](#picks-on-the-game-schedule)), and `count` is `{"games", "clashing"}`: the coming games that the parameters list, not cancelled, and how many of them clash. With two or more coaches it also has `group`, see [Group mode](#group-mode): `{"games": [...]}`, the listed games that need a coach, each as `GET /games` gives it with `free` (names), `busy` (`{"coach", "game", "hall"}`: their game in the way, and whether it is the hall and not the time), `taken` (`{"coach", "game", "why"}`: who is free but not given a game without `suggested`, with the game they are given that is in the way, and why: `time`, `hall_limit`, `tight` or `team_halls`), `suggested` (a name, or null) and `no_coach` |
 | `POST /games/clashes` | `calendar.games.read` | as `GET /games/clashes`, with the same parameters and the body of `POST /games` |
 | `GET /games/coaches` | `calendar.games.read` | `200 {"coaches": [{"name", "teams"}]}`: who can be picked, by name, each with the calendar's names of their teams that have a match or a cup, with those of the caller's [own links](#own-links). Empty to a visitor |
 | `GET /games/events/{id}/description` | `calendar.games.read` | as `GET /events/{id}/description`, of a match or a cup only; another event is `404` |
@@ -515,6 +515,9 @@ never counts as without one. It goes by the teams of each picked coach.
   the games then searched take the better of what was found and the first coach who can, and those
   after them get the first coach who can. The answer may then leave more games without a coach than
   it has to; #179 is to make the search exact again for such cases.
+- A game without a suggested coach tells of each free coach what keeps them from it, beside the
+  games that they are given: the busy times overlap; else a crowded day allows one hall; else there
+  is too little time between the two halls; else it is the same team in another hall that day.
 - A game left over has **No coach**. A team that a picked coach has only as an own link is never
   without a coach: nobody can tell whether it has one. A visitor picks no coach, so has no group.
 
@@ -1150,7 +1153,8 @@ With two or more coaches picked, a match that none of them can take is marked **
 of a clash mark, and each match that is given one says "Suggested coach" on its row, and in the day
 and the week. Two more counters say how many games are without a coach and how many days they fall
 on. A game's details say who is suggested and who is free, and for each busy coach their other game,
-with "Show that game". **Games without a coach**, the first twelve, stands where "Next clashes"
+with "Show that game". Of a free coach who is not given a game, the details say why, and unless
+it is an overlap, show the game that they are given. **Games without a coach**, the first twelve, stands where "Next clashes"
 does.
 
 #### Own links
