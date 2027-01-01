@@ -285,12 +285,17 @@ fn picked(seen: &links::Seen, teams: &[String], coaches: &[String]) -> Picked {
         .collect();
     let named = teams.to_vec();
     let mut teams: BTreeSet<String> = teams.iter().cloned().collect();
+    let picks: Vec<String> = coaches.iter().map(|name| name.to_lowercase()).collect();
+    let place = |person: &Person| {
+        let name = person.name.to_lowercase();
+        picks.iter().position(|pick| *pick == name)
+    };
     let mut people: Vec<&Person> = seen
         .people
         .iter()
-        .filter(|person| coaches.contains(&person.name))
+        .filter(|person| place(person).is_some())
         .collect();
-    people.sort_by_key(|person| coaches.iter().position(|name| *name == person.name));
+    people.sort_by_key(|person| place(person));
     for person in &people {
         users.extend(&person.users);
         teams.extend(person.teams.iter().cloned());

@@ -271,9 +271,9 @@ pub fn list_game_clashes() -> Tool {
                 "coaches": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "Coaches, named as the clashes name them: the games of their \
-                                    teams are listed, and only their clashes are marked. Only \
-                                    for a logged-in caller"
+                    "description": "Coaches, named as the clashes name them; case is ignored. \
+                                    The games of their teams are listed, and only their \
+                                    clashes are marked. Only for a logged-in caller"
                 },
                 "group": {
                     "type": "boolean",
