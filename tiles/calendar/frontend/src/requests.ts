@@ -1,6 +1,12 @@
-import type { ClashKind, TilePageProps } from "@skali/kit";
+import {
+  dayAndTime,
+  inWords,
+  type ClashKind,
+  type EventRequest,
+  type TilePageProps,
+} from "@skali/kit";
 import { useCallback, useEffect, useState } from "react";
-import type { CalendarEvent } from "./schedule";
+import { clock, day, type CalendarEvent } from "./schedule";
 
 /** A suggested time as the server has it. */
 export interface Suggestion {
@@ -26,7 +32,7 @@ export interface Draft {
 /** What `GET /games/requests` answers: what the reader may ask for, and their drafts. */
 export interface Mine {
   teams: string[];
-  /** Set for an admin, who may ask for any team's game. */
+  /** Set for a handler and an admin, who may ask for any team's game. */
   any: boolean;
   drafts: Draft[];
 }
@@ -158,4 +164,198 @@ export function useRequests(
   }, [client, moduleId, wanted, changed, saved]);
 
   return { mine, unread, reload: useCallback(() => setSaved((count) => count + 1), []) };
+}
+
+/** What only those who may follow a request see of it. */
+export interface RequestDetails {
+  mine: boolean;
+  requester: string;
+  suggestions: Suggestion[];
+  comment: string;
+  /** The handler's comment. */
+  answer: string;
+  /** The time the handler suggests instead. */
+  offer: Suggestion | null;
+}
+
+/** A sent request as `GET /games/requests/sent` answers it. */
+export interface SentRequest {
+  id: number;
+  /** The game, at the time the calendar has it. */
+  game: CalendarEvent;
+  /** The entries of the game: two of an internal one. */
+  games: number[];
+  state: "requested" | "in_progress" | "accepted" | "declined";
+  agreed_at: string | null;
+  details?: RequestDetails;
+}
+
+export interface Sent {
+  requests: SentRequest[];
+  /** The reader handles the requests. */
+  handles: boolean;
+}
+
+export const isOpen = ({ state }: SentRequest) => state === "requested" || state === "in_progress";
+
+/** A day and time as a mark writes it, such as `Sat 20 Sept 18:00`. */
+function dayTime(time: string): string {
+  const options = { weekday: "short", day: "numeric", month: "short" } as const;
+  return dayAndTime(inWords(day(time), options).replace(",", ""), clock(time), " ");
+}
+
+/** Whether the game is agreed to another time than the calendar has it at. */
+const moves = ({ state, agreed_at, game }: SentRequest) =>
+  state === "accepted" &&
+  agreed_at !== null &&
+  Date.parse(agreed_at) !== Date.parse(game.starts_at);
+
+/** The mark of each game: where its newest request stands. */
+export function requestMarks(requests: SentRequest[]): Record<number, EventRequest> {
+  const marks: Record<number, EventRequest> = {};
+  for (const request of [...requests].sort((a, b) => a.id - b.id)) {
+    const state = request.state === "in_progress" ? "in-progress" : request.state;
+    const mark: EventRequest = moves(request)
+      ? { state, movesTo: dayTime(request.agreed_at!) }
+      : { state };
+    for (const game of request.games) marks[game] = mark;
+  }
+  return marks;
+}
+
+/** A time that much later, written in the same offset. */
+function later(time: string, by: number): string {
+  const offset = time.slice(19);
+  const [hours, minutes] = [Number(offset.slice(1, 3)), Number(offset.slice(4, 6))];
+  const ahead = (offset.startsWith("-") ? -1 : 1) * (hours * 60 + minutes) * 60_000;
+  return new Date(Date.parse(time) + by + ahead).toISOString().slice(0, 19) + offset;
+}
+
+const between = (from: string, to: string) => Date.parse(to) - Date.parse(from);
+
+/**
+ * An outline at the new time of each accepted game that has not moved yet. Of
+ * a game accepted twice the last asked holds. Its id is below zero, so that it
+ * is no game's.
+ */
+export function movedGames(requests: SentRequest[]): CalendarEvent[] {
+  const accepted = requests.filter((request) => request.state === "accepted");
+  const held = accepted.filter(
+    (one) => !accepted.some((other) => other.game.id === one.game.id && other.id > one.id),
+  );
+  return held.filter(moves).map(({ id, game, agreed_at }) => ({
+    ...game,
+    id: -id,
+    starts_at: agreed_at!,
+    ends_at: later(agreed_at!, between(game.starts_at, game.ends_at)),
+    gathers_at: later(agreed_at!, -between(game.gathers_at, game.starts_at)),
+    moved: game,
+  }));
+}
+
+/** The events with the outlines of these teams and days among them, in order. */
+export function withMoved(
+  events: CalendarEvent[],
+  outlines: CalendarEvent[],
+  { teams, from, to }: { teams: string[]; from: string; to?: string },
+): CalendarEvent[] {
+  const among = outlines.filter(
+    (outline) =>
+      (teams.length === 0 || teams.includes(outline.team)) &&
+      day(outline.starts_at) >= from &&
+      (to === undefined || day(outline.starts_at) <= to),
+  );
+  return [...events, ...among].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+}
+
+/** A clock time that many minutes later, on the same day. */
+function laterClock(time: string, minutes: number): string {
+  const [hours, past] = time.split(":").map(Number) as [number, number];
+  const all = Math.min(Math.max(hours * 60 + past + minutes, 0), 24 * 60 - 1);
+  return [Math.floor(all / 60), all % 60].map((part) => String(part).padStart(2, "0")).join(":");
+}
+
+/**
+ * The day and start that Accept starts from: what is agreed, else the handler's
+ * new suggestion, else the first of the requester's. A suggestion says when the
+ * game gathers.
+ */
+export function acceptedStart({ game, agreed_at, details }: SentRequest) {
+  if (agreed_at) return { date: day(agreed_at), time: clock(agreed_at) };
+  const suggestion = details?.offer ?? details?.suggestions[0];
+  const gathering = between(game.gathers_at, game.starts_at) / 60_000;
+  const from = suggestion?.from ?? clock(game.gathers_at);
+  return { date: suggestion?.date ?? day(game.starts_at), time: laterClock(from, gathering) };
+}
+
+/** The address that the mail about a request links to asks for the requests. */
+export const requestsAsked = (search: string) =>
+  new URLSearchParams(search).get("requests") === "true";
+
+/** What the handler answers a request. */
+export type Answer =
+  | { state: "in_progress"; comment: string }
+  | { state: "accepted"; starts_at: string; comment: string }
+  | { state: "declined"; suggestion?: Suggestion; comment: string };
+
+export function answerRequest(
+  client: TilePageProps["client"],
+  moduleId: string,
+  id: number,
+  answer: Answer,
+): Promise<void> {
+  return client.writeModule(moduleId, "POST", `/games/requests/${id}/state`, answer);
+}
+
+/** What the clash rules say of the game at an exact start: a warning only. */
+export async function checkTime(
+  client: TilePageProps["client"],
+  moduleId: string,
+  id: number,
+  startsAt: string,
+): Promise<Verdict> {
+  const path = `/games/requests/${id}/check`;
+  const body = { starts_at: startsAt };
+  return (await client.postModule<{ verdict: Verdict }>(moduleId, path, body)).verdict;
+}
+
+/** Deletes the reader's open request; false when the handler got no mail. */
+export async function takeBack(
+  client: TilePageProps["client"],
+  moduleId: string,
+  id: number,
+): Promise<boolean> {
+  const path = `/games/requests/${id}/take-back`;
+  return (await client.postModule<{ mailed: boolean }>(moduleId, path, {})).mailed;
+}
+
+/** Reads the sent requests where `wanted`, and again after each `changed`. */
+export function useSent(
+  client: TilePageProps["client"],
+  moduleId: string,
+  wanted: boolean,
+  changed: number,
+) {
+  const [sent, setSent] = useState<Sent | null>(null);
+  const [unread, setUnread] = useState(false);
+
+  useEffect(() => {
+    if (!wanted) return;
+    let current = true;
+    client.readModule<Sent>(moduleId, "/games/requests/sent").then(
+      (read) => {
+        if (!current) return;
+        setSent(read);
+        setUnread(false);
+      },
+      () => {
+        if (current) setUnread(true);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [client, moduleId, wanted, changed]);
+
+  return { sent, unread };
 }

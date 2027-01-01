@@ -139,6 +139,11 @@ and in the event's name. A team's colour dot stays on the line of the name or
 title it belongs to. The team colours are fixed and stay the same in every
 theme.
 
+A `GridEvent` with `outline` has no fill, only its request's outline: use it
+for where something is to go and is not yet, such as the new time of an accepted
+request. Give it a `request`, and say what it is in its `detail`. A `Row` has no
+fill, and needs nothing.
+
 A `GridEvent`'s `tone` colours it by its kind, with a key under a month. Where
 the colour tells something else, such as whose it is, give every event the tone
 `neutral` and `writeKind`: a day and a week then write the kind on the event.

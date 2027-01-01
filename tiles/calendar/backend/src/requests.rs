@@ -18,12 +18,12 @@ use tile_teams_api::Team;
 use crate::check::{self, Calendar, Sent, Time, Verdict};
 use crate::events::{self, Filter, Listed};
 use crate::source::{Kind, Status};
-use crate::{game_changes, links, zone};
+use crate::{game_changes, handling, links, zone};
 
 /// The most suggestions one request has.
 const SUGGESTIONS: usize = 3;
 /// The longest comment, in characters.
-const COMMENT: usize = 1000;
+pub(crate) const COMMENT: usize = 1000;
 
 /// One suggested time: a day, and a window on it or none.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -94,7 +94,7 @@ pub struct Draft {
 pub struct Mine {
     /// The calendar's names of the teams they coach.
     teams: Vec<String>,
-    /// Set for an admin, who may ask for any team's game.
+    /// Set for a handler and an admin, who may ask for any team's game.
     any: bool,
     /// The earliest game first.
     drafts: Vec<Draft>,
@@ -107,6 +107,14 @@ pub enum Error {
     GameUnknown,
     /// The caller has no draft with that id.
     DraftUnknown,
+    /// No sent request has that id.
+    RequestUnknown,
+    /// The request is past what was asked of it.
+    RequestClosed,
+    /// The agreed time cannot be read.
+    TimeInvalid,
+    /// The game has a request that is requested or in progress.
+    RequestOpen,
     /// Only a coming match of a team that is not cancelled can be moved.
     GameNotAskable,
     /// None, more than three, or ones that cannot be read.
@@ -131,6 +139,10 @@ impl IntoResponse for Error {
             Error::Refused(refused) => return refused.into_response(),
             Error::GameUnknown => (StatusCode::NOT_FOUND, "game_unknown"),
             Error::DraftUnknown => (StatusCode::NOT_FOUND, "draft_unknown"),
+            Error::RequestUnknown => (StatusCode::NOT_FOUND, "request_unknown"),
+            Error::RequestClosed => (StatusCode::CONFLICT, "request_closed"),
+            Error::RequestOpen => (StatusCode::CONFLICT, "request_open"),
+            Error::TimeInvalid => (StatusCode::BAD_REQUEST, "time_invalid"),
             Error::GameNotAskable => (StatusCode::BAD_REQUEST, "game_not_askable"),
             Error::SuggestionsInvalid => (StatusCode::BAD_REQUEST, "suggestions_invalid"),
             Error::WindowInvalid => (StatusCode::BAD_REQUEST, "window_invalid"),
@@ -142,7 +154,7 @@ impl IntoResponse for Error {
     }
 }
 
-fn answered(read: Result<impl Serialize, Error>) -> Response {
+pub(crate) fn answered(read: Result<impl Serialize, Error>) -> Response {
     match read {
         Ok(answer) => Json(answer).into_response(),
         Err(error) => error.into_response(),
@@ -157,7 +169,7 @@ pub(crate) fn caller(ctx: &Ctx) -> Result<&User, Error> {
 
 /// The calendar names of the teams the user is a coach of. Own links do not
 /// count: anyone can write one.
-fn coached(user: UserId, teams: &HashMap<String, Team>) -> Vec<String> {
+pub(crate) fn coached(user: UserId, teams: &HashMap<String, Team>) -> Vec<String> {
     let mut names: Vec<String> = teams
         .iter()
         .filter(|(_, team)| team.coaches.iter().any(|coach| coach.user == Some(user)))
@@ -168,16 +180,17 @@ fn coached(user: UserId, teams: &HashMap<String, Team>) -> Vec<String> {
 }
 
 /// Whether the user may ask for a new time of the game: a coach of one of its
-/// teams, or an admin. An internal game has two teams.
+/// teams, a handler or an admin. An internal game has two teams.
 fn may_ask(
     user: &User,
+    handler: bool,
     game: &Listed,
     events: &[Listed],
     teams: &HashMap<String, Team>,
 ) -> Result<(), Error> {
     let coached = coached(user.id, teams);
     let mut entries = std::iter::once(game).chain(check::twins(game, events));
-    if user.is_admin || entries.any(|entry| coached.contains(&entry.team)) {
+    if user.is_admin || handler || entries.any(|entry| coached.contains(&entry.team)) {
         Ok(())
     } else {
         Err(Error::Refused(Refused::Forbidden))
@@ -185,7 +198,7 @@ fn may_ask(
 }
 
 /// The matches from today on that are not cancelled.
-async fn coming(ctx: &Ctx) -> Result<Vec<Listed>, sqlx::Error> {
+pub(crate) async fn coming(ctx: &Ctx) -> Result<Vec<Listed>, sqlx::Error> {
     let filter = Filter {
         teams: Vec::new(),
         club: false,
@@ -221,7 +234,8 @@ pub(crate) async fn asked(ctx: &Ctx, id: i64) -> Result<Asked, Error> {
         .await?
         .ok_or(Error::GameUnknown)?
         .event;
-    may_ask(user, &game, &coming, &seen.paired)?;
+    let handler = handling::handles(ctx).await;
+    may_ask(user, handler, &game, &coming, &seen.paired)?;
     let askable = game.kind == Kind::Match
         && game.status == Status::Scheduled
         && !game.team.is_empty()
@@ -236,7 +250,7 @@ pub(crate) async fn asked(ctx: &Ctx, id: i64) -> Result<Asked, Error> {
     })
 }
 
-fn valid(suggestions: &[Suggestion], today: NaiveDate) -> Result<(), Error> {
+pub(crate) fn valid(suggestions: &[Suggestion], today: NaiveDate) -> Result<(), Error> {
     if !(1..=SUGGESTIONS).contains(&suggestions.len()) {
         return Err(Error::SuggestionsInvalid);
     }
@@ -279,10 +293,29 @@ pub async fn check_suggestions(ctx: Ctx, body: Result<Json<Checked>, JsonRejecti
     answered(checked.map(|verdicts| json!({ "verdicts": verdicts })))
 }
 
+/// Whether the game has a request that is requested or in progress, of either
+/// entry of an internal one.
+pub(crate) async fn open(ctx: &Ctx, game: &Listed, coming: &[Listed]) -> Result<bool, sqlx::Error> {
+    let entries: Vec<i64> = std::iter::once(game)
+        .chain(check::twins(game, coming))
+        .map(|entry| entry.id)
+        .collect();
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM calendar.request
+         WHERE event_id = ANY($1) AND state IN ('requested', 'in_progress'))",
+    )
+    .bind(entries)
+    .fetch_one(ctx.db())
+    .await
+}
+
 /// Keeps the caller's draft of the game, in place of the one there was.
 async fn add_draft(ctx: &Ctx, id: i64, written: Written) -> Result<(), Error> {
     let user = caller(ctx)?.id;
-    asked(ctx, id).await?;
+    let asked = asked(ctx, id).await?;
+    if open(ctx, &asked.game, &asked.coming).await? {
+        return Err(Error::RequestOpen);
+    }
     valid(&written.suggestions, zone::today(ctx))?;
     let comment = written.comment.trim();
     if comment.chars().count() > COMMENT {
@@ -368,10 +401,16 @@ pub async fn delete_draft(ctx: Ctx, Path(id): Path<i64>) -> Response {
 /// A request as it is stored, with its copy of the game.
 pub(crate) struct Stored {
     pub(crate) id: i64,
+    pub(crate) requester: UserId,
+    pub(crate) state: String,
     pub(crate) game: Listed,
-    agreed_at: Option<DateTime<Utc>>,
+    pub(crate) agreed_at: Option<DateTime<Utc>>,
     pub(crate) comment: String,
     pub(crate) suggestions: Vec<Suggestion>,
+    /// The handler's comment, empty when there is none.
+    pub(crate) answer: String,
+    /// The time the handler suggests instead.
+    pub(crate) offer: Option<Suggestion>,
 }
 
 fn stored(ctx: &Ctx, row: PgRow) -> Result<Stored, sqlx::Error> {
@@ -382,6 +421,8 @@ fn stored(ctx: &Ctx, row: PgRow) -> Result<Stored, sqlx::Error> {
     };
     Ok(Stored {
         id: row.try_get("id")?,
+        requester: row.try_get("requester")?,
+        state: row.try_get("state")?,
         game: Listed {
             id: row.try_get("event_id")?,
             origin: row.try_get("origin")?,
@@ -403,6 +444,15 @@ fn stored(ctx: &Ctx, row: PgRow) -> Result<Stored, sqlx::Error> {
         agreed_at: row.try_get("agreed_at")?,
         comment: row.try_get("comment")?,
         suggestions: Vec::new(),
+        answer: row.try_get("answer")?,
+        offer: match row.try_get("offer_day")? {
+            Some(date) => Some(Suggestion {
+                date,
+                from: row.try_get("offer_earliest")?,
+                to: row.try_get("offer_latest")?,
+            }),
+            None => None,
+        },
     })
 }
 
@@ -447,16 +497,25 @@ pub(crate) async fn requests(
     Ok(requests)
 }
 
-/// The requests that are sent, which count in others' checks.
+/// The requests that are sent, which count in others' checks. After the
+/// handler's new suggestion only that one counts, since the requester's times
+/// were declined. Of the accepted requests of a game the last asked holds.
 pub(crate) async fn sent(ctx: &Ctx) -> Result<Vec<Sent>, sqlx::Error> {
     let timezone = zone::of(ctx);
     let requests = requests(ctx, &["requested", "in_progress", "accepted"], None).await?;
+    let mut held = HashMap::new();
+    for request in requests.iter().filter(|one| one.agreed_at.is_some()) {
+        let last = held.entry(request.game.id).or_insert(request.id);
+        *last = request.id.max(*last);
+    }
     Ok(requests
         .into_iter()
+        .filter(|one| one.agreed_at.is_none() || held.get(&one.game.id) == Some(&one.id))
         .map(|request| Sent {
-            time: match request.agreed_at {
-                Some(at) => Time::Agreed(at.with_timezone(&timezone)),
-                None => Time::Asked(request.suggestions),
+            time: match (request.agreed_at, request.offer) {
+                (Some(at), _) => Time::Agreed(at.with_timezone(&timezone)),
+                (None, Some(offer)) => Time::Asked(vec![offer]),
+                (None, None) => Time::Asked(request.suggestions),
             },
             game: request.game,
         })
@@ -480,7 +539,7 @@ async fn mine(ctx: &Ctx) -> Result<Mine, Error> {
     }
     Ok(Mine {
         teams: coached(user.id, &seen.paired),
-        any: user.is_admin,
+        any: user.is_admin || handling::handles(ctx).await,
         drafts,
     })
 }

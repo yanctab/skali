@@ -302,6 +302,9 @@ export function TimeGrid({ days, events, today, fallback, onPickTime, onPickDay 
   );
 }
 
+/** What an outlined event has in place of its tone's fill and edge. */
+const outlined = { fill: "bg-surface", edge: "border-transparent" };
+
 interface BlockProps {
   event: GridEvent;
   /** When it starts, on a line above the title; empty for none. */
@@ -358,7 +361,7 @@ function Crowd({ day, events, style, onPick }: CrowdProps) {
  * One that can be opened is a button.
  */
 function Block({ event, time, style, className = "" }: BlockProps) {
-  const { fill, edge } = tones[event.tone];
+  const { fill, edge } = event.outline ? outlined : tones[event.tone];
   // In a grid under 56rem a long word breaks at a syllable, with a hyphen, in
   // its language; in a wider one, and one with none known, only where it would
   // overflow

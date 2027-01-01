@@ -28,6 +28,8 @@ enum Why {
     DatePast,
     /// The requester is no longer a coach of its game.
     NotYours,
+    /// Its game has an open request, or another of the drafts is of it.
+    RequestOpen,
 }
 
 #[derive(Debug, Serialize)]
@@ -99,6 +101,11 @@ async fn responsible(ctx: &Ctx) -> Result<ListedUser, Unsent> {
         .ok_or(Unsent::Unavailable)
 }
 
+/// The responsible user, where there is one who can get mail.
+pub(crate) async fn recipient(ctx: &Ctx) -> Option<ListedUser> {
+    responsible(ctx).await.ok()
+}
+
 /// Checks each draft against the calendar, the sent requests and the other
 /// drafts. Gives the verdicts of each, or every draft that stops the sending.
 async fn checked(ctx: &Ctx, drafts: Vec<Stored>) -> Result<Vec<(Ready, Vec<Verdict>)>, Unsent> {
@@ -124,6 +131,14 @@ async fn checked(ctx: &Ctx, drafts: Vec<Stored>) -> Result<Vec<(Ready, Vec<Verdi
             }
             Err(error) => return Err(error.into()),
         };
+        // The two entries of an internal game are one game
+        let again = ready.iter().any(|one: &Ready| {
+            check::twins(&asked.game, &asked.coming).any(|twin| twin.id == one.draft.game.id)
+        });
+        if again || requests::open(ctx, &asked.game, &asked.coming).await? {
+            blocked.push(block(draft, Why::RequestOpen));
+            continue;
+        }
         if draft.suggestions.iter().any(|time| time.date < today) {
             blocked.push(block(draft, Why::DatePast));
             continue;
@@ -214,7 +229,7 @@ async fn mail(
 }
 
 /// Sends the mail. The error names no address, so it can be logged.
-async fn deliver(ctx: &Ctx, mail: MailToUser) -> Result<(), MailError> {
+pub(crate) async fn deliver(ctx: &Ctx, mail: MailToUser) -> Result<(), MailError> {
     let sent = ctx
         .mail()
         .reply_to_actor()
@@ -243,6 +258,10 @@ async fn send_drafts(ctx: &Ctx) -> Result<Done, Unsent> {
     if locked.is_empty() {
         return Err(Unsent::NothingToSend);
     }
+    // One sending at a time, so that a game gets one open request
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('calendar.request.send'))")
+        .execute(&mut *tx)
+        .await?;
     let to = responsible(ctx).await?;
     let mut drafts = requests::requests(ctx, &["draft"], Some(requester)).await?;
     drafts.retain(|draft| locked.contains(&draft.id));

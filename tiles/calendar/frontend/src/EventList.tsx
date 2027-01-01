@@ -8,6 +8,7 @@ import {
   SectionTitle,
   lastDay,
   type ClashKind,
+  type EventRequest,
   type TeamColour,
 } from "@skali/kit";
 import type { Changes } from "./eventFields";
@@ -34,6 +35,8 @@ interface EventListProps {
   marks?: ClashMarks;
   /** What else is said of a game. */
   notes?: GameNotes;
+  /** Where the request of each game stands. */
+  requests?: Record<number, EventRequest>;
   /** What they are called; events without it. */
   noun?: Noun;
   /** Whether there are events after these. */
@@ -56,6 +59,7 @@ export function EventList({
   colours,
   marks,
   notes,
+  requests,
   noun = "events",
   more,
   earlier,
@@ -86,6 +90,7 @@ export function EventList({
                   colour={colours?.[event.team]}
                   clash={marks?.[event.id]}
                   note={notes?.[event.id]}
+                  request={requests?.[event.id]}
                   changes={changes}
                   onOpen={onOpen}
                 />
@@ -110,9 +115,15 @@ type EventRowProps = Pick<EventListProps, "changes" | "onOpen"> & {
   colour?: TeamColour;
   clash?: ClashKind;
   note?: string;
+  request?: EventRequest;
 };
 
-function EventRow({ event, colour, clash, note, changes, onOpen }: EventRowProps) {
+function EventRow(props: EventRowProps) {
+  const { event, colour, clash, note, onOpen } = props;
+  // An outline stands for its game, which is opened and changed in its own row
+  const { moved } = event;
+  const request = moved ? { state: "accepted" as const } : props.request;
+  const changes = moved ? undefined : props.changes;
   const cancelled = event.status === "cancelled";
   const last = lastDay(event.starts_at, event.ends_at);
   const gathers = !cancelled && event.gathers_at !== event.starts_at;
@@ -121,8 +132,9 @@ function EventRow({ event, colour, clash, note, changes, onOpen }: EventRowProps
       struck={cancelled}
       colour={colour}
       clash={clash}
+      request={request}
       focusTarget={changes !== undefined}
-      onOpen={onOpen && (() => onOpen(event))}
+      onOpen={onOpen && (() => onOpen(moved ?? event))}
       lead={
         event.all_day ? (
           calendarTexts.allDay
@@ -163,6 +175,11 @@ function EventRow({ event, colour, clash, note, changes, onOpen }: EventRowProps
       {event.venue && <p>{event.venue}</p>}
       {event.series && <p>{event.series}</p>}
       {note && <p className="font-semibold text-text">{note}</p>}
+      {moved && (
+        <p className="font-semibold text-text">
+          {calendarTexts.newTimeFrom(dayName(day(moved.starts_at)), clock(moved.starts_at))}
+        </p>
+      )}
       {changes && event.origin === "manual" && (
         <div className="relative flex w-fit gap-2 pt-1.5">
           <Button variant="secondary" size="sm" onClick={() => changes.onEdit(event)}>

@@ -16,6 +16,7 @@ mod events;
 mod fetch;
 mod game_changes;
 mod group;
+mod handling;
 mod ical;
 mod links;
 mod manual;
@@ -204,6 +205,22 @@ pub fn module() -> Module {
             Route::post("/games/clashes", "games.read", links::read_clashes),
             Route::get("/games/coaches", "games.read", api::read_coaches),
             Route::get("/games/requests", "games.reschedule", requests::read_mine),
+            Route::get("/games/requests/sent", "games.read", handling::read_sent),
+            Route::post(
+                "/games/requests/{id}/state",
+                "games.handle",
+                handling::put_state,
+            ),
+            Route::post(
+                "/games/requests/{id}/check",
+                "games.handle",
+                handling::check_time,
+            ),
+            Route::post(
+                "/games/requests/{id}/take-back",
+                "games.reschedule",
+                handling::take_back,
+            ),
             Route::post(
                 "/games/requests/check",
                 "games.reschedule",

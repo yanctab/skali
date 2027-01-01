@@ -48,6 +48,8 @@ struct Texts {
     drafted: &'static str,
     comment: &'static str,
     link: &'static str,
+    taken_back_subject: &'static str,
+    taken_back: fn(&str) -> String,
 }
 
 const ENGLISH: Texts = Texts {
@@ -71,6 +73,8 @@ const ENGLISH: Texts = Texts {
     drafted: "another game in this request",
     comment: "Comment",
     link: "The request is in the Game schedule:",
+    taken_back_subject: "A request for a new game time is taken back",
+    taken_back: |name| format!("{name} has taken back the request for a new time of this game."),
 };
 
 const SWEDISH: Texts = Texts {
@@ -94,6 +98,10 @@ const SWEDISH: Texts = Texts {
     drafted: "en annan match i samma begäran",
     comment: "Kommentar",
     link: "Begäran finns i matchschemat:",
+    taken_back_subject: "Ett önskemål om ny matchtid är återtaget",
+    taken_back: |name| {
+        format!("{name} har tagit tillbaka sin begäran om ny tid för den här matchen.")
+    },
 };
 
 /// What a mail is written with.
@@ -154,14 +162,13 @@ impl Writer {
         )
     }
 
-    /// The lines of one game.
-    fn game(&self, of: &Game) -> Vec<String> {
-        let game = of.game;
+    /// The team and the sides of a game, then when and where it is.
+    fn played(&self, game: &Listed) -> [String; 2] {
         let venue = match game.venue.is_empty() {
             true => String::new(),
             false => format!(", {}", game.venue),
         };
-        let mut lines = vec![
+        [
             format!(
                 "{}: {}",
                 game.team,
@@ -172,7 +179,13 @@ impl Writer {
                 self.texts.now,
                 self.start(game.starts_at, game.all_day)
             ),
-        ];
+        ]
+    }
+
+    /// The lines of one game.
+    fn game(&self, of: &Game) -> Vec<String> {
+        let game = of.game;
+        let mut lines = Vec::from(self.played(game));
 
         let marked = clashes::marks(of.coming, of.teams, None, Utc::now(), of.margin);
         if let Some(marked) = marked.get(&game.id) {
@@ -230,4 +243,20 @@ pub fn write(ctx: &Ctx, requester: &str, games: &[Game]) -> (String, String) {
     parts.extend(games.iter().map(|game| writer.game(game).join("\n")));
     parts.push(format!("{}\n{}", texts.link, ctx.page_url(PAGE)));
     ((texts.subject)(games.len()), parts.join("\n\n"))
+}
+
+/// The subject and text of the mail that says that `requester` has taken back
+/// the request for a new time of this game.
+pub fn taken_back(ctx: &Ctx, requester: &str, game: &Listed) -> (String, String) {
+    let writer = Writer {
+        texts: ctx.language().pick(&ENGLISH, &SWEDISH),
+        language: names::in_force(ctx),
+    };
+    let texts = writer.texts;
+    let parts = [
+        (texts.taken_back)(requester),
+        writer.played(game).join("\n"),
+        format!("{}\n{}", texts.link, ctx.page_url(PAGE)),
+    ];
+    (texts.taken_back_subject.to_string(), parts.join("\n\n"))
 }

@@ -101,7 +101,7 @@ impl From<Written> for Input {
 }
 
 /// A space may stand for the `T`, as is easier to type in a command.
-fn time(written: &str, timezone: Tz) -> Result<DateTime<Tz>, Error> {
+pub(crate) fn time(written: &str, timezone: Tz) -> Result<DateTime<Tz>, Error> {
     NaiveDateTime::parse_from_str(&written.replacen(' ', "T", 1), TIME)
         .ok()
         .and_then(|time| svenskalag::local(time, timezone))
@@ -211,6 +211,22 @@ pub async fn edit_event(ctx: &Ctx, id: i64, input: Input) -> Result<Written, Err
     coloured(ctx).await?;
     audit(ctx, "calendar.event.updated", id).await?;
     get_event(ctx, id).await
+}
+
+/// Moves an event added by hand to another start, with its length and its
+/// gathering as they were.
+pub async fn move_event(ctx: &Ctx, id: i64, to: DateTime<Tz>) -> Result<(), Error> {
+    let written = get_event(ctx, id).await?;
+    let by = to - written.event.starts_at;
+    let (ends_at, gathers_at) = (written.event.ends_at + by, written.event.gathers_at + by);
+    let gathers = gathers_at != to;
+    let mut input = Input::from(written);
+    let text = |time: DateTime<Tz>| time.format(TIME).to_string();
+    input.starts_at = text(to);
+    input.ends_at = text(ends_at);
+    input.gathers_at = gathers.then(|| text(gathers_at));
+    edit_event(ctx, id, input).await?;
+    Ok(())
 }
 
 pub async fn delete_event(ctx: &Ctx, id: i64) -> Result<(), Error> {

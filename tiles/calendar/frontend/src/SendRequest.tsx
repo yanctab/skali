@@ -11,7 +11,7 @@ import { calendarTexts } from "./texts";
 export interface Blocked {
   id: number;
   game: CalendarEvent;
-  why: "clash" | "game_gone" | "date_past" | "not_yours";
+  why: "clash" | "game_gone" | "date_past" | "not_yours" | "request_open";
   /** Of each suggestion, where the draft clashes. */
   verdicts: Verdict[];
 }
@@ -35,6 +35,7 @@ export function sendRefusal(error: unknown): string {
 const why = {
   clash: () => calendarTexts.blockedClash,
   game_gone: () => calendarTexts.blockedGone,
+  request_open: () => calendarTexts.blockedOpen,
   date_past: () => calendarTexts.blockedPast,
   not_yours: () => calendarTexts.blockedNotYours,
 };

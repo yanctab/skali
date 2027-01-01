@@ -19,7 +19,7 @@ use crate::source::Kind;
 #[serde(crate = "skali_module_api::serde")]
 pub struct SavedFilter {
     teams: Vec<String>,
-    /// The coaches picked on the game schedule, by name. This and the two boxes
+    /// The coaches picked on the game schedule, by name. This and the boxes
     /// are left out where nothing is picked or ticked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     coaches: Vec<String>,
@@ -27,6 +27,8 @@ pub struct SavedFilter {
     clashes: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     other_halls: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    requests: bool,
     /// A season, such as `HT-26`; empty for all.
     season: String,
     kinds: Vec<Kind>,

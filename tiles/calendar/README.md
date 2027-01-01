@@ -57,7 +57,7 @@ The weekend post does not use them: its chips have the two colours of [its look]
 | `games` | Game schedule | `calendar-days` | granted by an admin, e.g. to all logged-in users; it may be granted to the public (its rule is public). It needs no grant of `calendar`, and opens none of its routes | locked |
 | `calendar-sync` | Sync calendar | `refresh-cw` | granted by an admin, e.g. to the office group | locked |
 | `calendar-edit` | Edit calendar | `calendar-plus` | granted by an admin, e.g. to the office group | not at all (hidden); it has no page: its holders add, edit and delete in the views of the calendar, which they need a grant of a reading tile for |
-| `games-handle` | Handle game changes | `calendar-cog` | those an admin grants it to; an admin too only when granted, to get requests | not at all (hidden); it has no page: the [responsible user](#send-request) is one of its holders |
+| `games-handle` | Handle game changes | `calendar-cog` | those an admin grants it to; an admin too only when granted, to get and handle requests | not at all (hidden); it has no page: its holders [handle the requests](#handling-requests) on the Game schedule, and the [responsible user](#send-request) is one of them |
 | `weekend-post` | Weekend post | `image` | granted by an admin, e.g. to those who make the post; it may be granted to the public (its rule is public). It needs no grant of `calendar` | locked |
 | `calendar-admin` | Calendar settings | `calendar-cog` | admins; it is meant to stay without grants | not at all (hidden) |
 | `weekend-post-admin` | Weekend post settings | `palette` | admins, and those an admin grants it to; it needs no grant of `calendar-admin` or `weekend-post` | not at all (hidden) |
@@ -77,8 +77,8 @@ user and group that held a grant of `calendar-admin` then, so that they keep the
 | `calendar.read` | read the events, seasons and team names | public | `calendar` |
 | `calendar.team.read` | read the events of given teams with the club events, and the seasons and team names | public | `team-calendar` |
 | `calendar.games.read` | read the matches and cups, and their seasons and team names | public | `games` |
-| `calendar.games.reschedule` | ask for a new time of a game: keep drafts and check suggestions. The caller must also be linked to a coach of one of the game's teams, or be an admin ([asking for a new time](#asking-for-a-new-time)) | logged in | `games` |
-| `calendar.games.handle` | be picked to receive the requests for new game times | logged in | `games-handle` |
+| `calendar.games.reschedule` | ask for a new time of a game: keep drafts and check suggestions. The caller must also be linked to a coach of one of the game's teams, hold `calendar.games.handle`, or be an admin ([asking for a new time](#asking-for-a-new-time)) | logged in | `games` |
+| `calendar.games.handle` | see every sent request, answer it, ask for any game, and be picked to receive the requests | logged in | `games-handle` |
 | `calendar.edit` | add, edit and delete manual events, and mark an event that [may be a game](#may-be-a-game) or take the mark back | logged in | `calendar-edit` |
 | `calendar.sync` | list the sources and sync them | logged in | `calendar-sync` |
 | `calendar.runs.read` | read a source's settings without the calendar address, and its run log | logged in | `calendar-sync` |
@@ -146,6 +146,8 @@ Schema `calendar`:
 | `post_mail_recipient` | `id`, `address` (unique ignoring case), `created_at`; at most 50. Plain addresses, not skali users: deleting an account does not touch the list |
 | `post_mail_held` | those told when the weekly mail is held: `id`, `address` (unique ignoring case), `created_at`; at most 50, with the rules of `post_mail_recipient` |
 | `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend; no new row is false: such rows are of sends to one address by an earlier version), `result` (see [the weekly mail](#the-weekly-mail); empty while under way or when interrupted), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `sent_by` (the id of the user who sent it to everyone by hand; empty for the weekly mail), `held_game`, `held_game_at` and `held_side` (of a held weekend whose name is too wide: the game's teams, when it starts in local time, which the page names it by in the language in force, and the side; `reason` then holds the picture's [`picture_refused`](#post-picture)), `held_told` (whether the telling mail went out), `at` |
+| `request` | `id`, `state` (`draft`, `requested`, `in_progress`, `accepted` or `declined`), `requester` (the user's id), `event_id`, a copy of the game as it was asked for (`uid`, `origin`, `team`, `title`, `home`, `away`, `series`, `starts_at`, `ends_at`, `gathers_at`, `all_day`, `venue`), `agreed_at` (of an accepted one), `comment`, `answer` (the handler's comment), `offer_day`, `offer_earliest`, `offer_latest` (the handler's new suggestion), `created_at` |
+| `request_suggestion` | the suggestions of a request: `request_id`, `position`, `day`, `earliest`, `latest` |
 | `game_changes` | at most one row (`id` is 1): `responsible` (the id of the user the requests are mailed to, or empty) and `margin` (the minutes of [tight](#clashes): a whole number from 0 to 120, both included, where 0 means that no game is Tight by its times; 30 until set. One stored above 120, from when the range was 0 to 240, is read and used as 120) |
 | `team_pair` | the pairs chosen by hand: `team` (a team of the calendar) and `team_id` (its id in `teams`, with no key to it) |
 | `team_colour` | each team's colour: `team` (a team of the calendar) and `colour` (1 to 16) |
@@ -449,7 +451,7 @@ The game schedule's routes are its own, so that its grant opens nothing else.
 
 | Route | Permission | Answers |
 |---|---|---|
-| `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing. It also takes `coach`, any number of times, a name of `GET /games/coaches`: those coaches' games are listed with those of `team`, without games of no team (a visitor's `coach` is passed over); and `clashes=true`, `other_halls=true` and `no_coach=true`, the three boxes (`clashes_invalid`, `other_halls_invalid` and `no_coach_invalid` for another value than `true` or `false`). `no_coach` is passed over with fewer than two coaches |
+| `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing. It also takes `coach`, any number of times, a name of `GET /games/coaches`: those coaches' games are listed with those of `team`, without games of no team (a visitor's `coach` is passed over); and `clashes=true`, `other_halls=true` and `no_coach=true`, the three boxes (`clashes_invalid`, `other_halls_invalid` and `no_coach_invalid` for another value than `true` or `false`). `no_coach` is passed over with fewer than two coaches. `requests=true` is the box [Requests](#handling-requests) (`requests_invalid` for another value) |
 | `POST /games` | `calendar.games.read` | as `GET /games`, with the same parameters, and a body `{"links": [{"coach", "team"}]}`: a visitor's [own links](#own-links), which count where a box is ticked. `400 {"reason": "link_invalid"}` when the body cannot be read; a logged-in user's is passed over |
 | `GET /games/clashes` | `calendar.games.read` | `200 {"games", "coaches", "count"}`: the coming games that [clash](#clashes), the earliest first, each as `GET /games` gives it with `clash`, its mark (`clash`, `tight` or `not-final`), and `clashes`, a list of `{"with", "mark", "coaches"}`: the other game's `id` and the shared coaches' names. `coaches` holds each team's coaches under the calendar's name of it. To a visitor both `coaches` are empty. It takes the parameters of `GET /games` but the boxes: with a `coach`, only the clashes of the checked coaches are told (see [the picks](#picks-on-the-game-schedule)), and `count` is `{"games", "clashing"}`: the coming games that the parameters list, not cancelled, and how many of them clash. With two or more coaches it also has `group`, see [Group mode](#group-mode): `{"games": [...]}`, the listed games that need a coach, each as `GET /games` gives it with `free` (names), `busy` (`{"coach", "game", "hall"}`: their game in the way, and whether it is the hall and not the time), `suggested` (a name, or null) and `no_coach` |
 | `POST /games/clashes` | `calendar.games.read` | as `GET /games/clashes`, with the same parameters and the body of `POST /games` |
@@ -520,17 +522,18 @@ Halls are compared as for the clashes, and a game without a venue is in no known
 
 ### Asking for a new time
 
-A coach of a game's teams, or an admin, opens a match of the Game schedule and picks **Ask for a new
+A coach of a game's teams, a holder of `games-handle` or an admin opens a match of the Game schedule and picks **Ask for a new
 time**: one to three suggestions, the best first, each a date with an optional window, and one
 optional comment of at most 1000 characters. It can be asked of a coming match of a team that is not
 cancelled; cups cannot be moved. Only the coaches that `teams` has count: an own link makes no one a
-coach. Saving keeps a **draft**, listed under **To ask for a new time**, one to each game and
+coach; a holder of `games-handle` may ask for any game, an unpaired team's too. A game with a
+request that is requested or in progress takes no other (`409 {"reason": "request_open"}`). Saving keeps a **draft**, listed under **To ask for a new time**, one to each game and
 requester; saved again it takes the place of the one before. Nothing is sent. **Remove draft**, in
 the form of a game with a draft, removes it after a question; Cancel keeps it. Deleting an account deletes its requests, and leaves no responsible user where it was that one.
 
 | Route | Permission | Answers |
 |---|---|---|
-| `GET /games/requests` | `calendar.games.reschedule` | `200 {"teams", "any", "drafts"}`: the calendar's names of the teams the caller coaches, whether they are an admin, and their drafts, each `{"id", "game", "suggestions", "comment"}` |
+| `GET /games/requests` | `calendar.games.reschedule` | `200 {"teams", "any", "drafts"}`: the calendar's names of the teams the caller coaches, whether they may ask for any game, and their drafts, each `{"id", "game", "suggestions", "comment"}` |
 | `POST /games/requests/check` with `{"game", "suggestions"}` | `calendar.games.reschedule` | `200 {"verdicts"}`, one for each suggestion in their order: `{"colour", "games", "too_short"}` |
 | `PUT /games/requests/drafts/{game}` with `{"suggestions", "comment"}` | `calendar.games.reschedule` | `204`: the draft is kept |
 | `DELETE /games/requests/{id}` | `calendar.games.reschedule` | `204`: the caller's own draft with that id is removed; `404 {"reason": "draft_unknown"}` for another user's, a sent request or an unknown id |
@@ -550,7 +553,8 @@ the [clash rules](#clashes) for the coaches of its teams, with the requester's o
   where the window does not hold the game at all.
 - Sent requests (requested, in progress, accepted) count. A suggestion with a window is busy for the
   whole window, one without a time counts for the day rules only, and of an accepted request only
-  the agreed time counts. Drafts do not count.
+  the agreed time counts, of the last asked where a game has two. After the handler's new
+  suggestion only that one counts. Declined and taken back requests and drafts do not count.
 
 The two entries of an internal game (the same two sides at the same time and place) move together.
 
@@ -559,8 +563,8 @@ The two entries of an internal game (the same two sides at the same time and pla
 **Send request**, under the drafts, sends all of the requester's drafts at once
 (`POST /games/requests/send`, `calendar.games.reschedule`). Each is checked again, against every
 game, every sent request and the other drafts. A draft stops the sending when a suggestion of it is
-**red**, when its game is played, cancelled or gone, when a suggested day has passed, or when the
-requester no longer coaches the game. All such drafts are listed, each with **Remove this draft**,
+**red**, when its game is played, cancelled or gone, when a suggested day has passed, when the
+requester no longer coaches the game, or when the game has an open request. All such drafts are listed, each with **Remove this draft**,
 and nothing is sent. An **orange** suggestion is sent, with its warning in the mail.
 
 Otherwise one mail goes to the **responsible user**, picked on the Game changes tab among the invited
@@ -572,10 +576,49 @@ The audit log has `calendar.request.sent` with the request ids and their number 
 
 It answers `200 {"requests", "to"}`, the number sent and the responsible user's name, or
 `200 {"blocked": [{"id", "game", "why", "verdicts"}]}`, `why` being `clash`, `game_gone`,
-`date_past` or `not_yours`. Nothing changes, and the drafts stay drafts, with
+`date_past`, `not_yours` or `request_open`. Nothing changes, and the drafts stay drafts, with
 `400 {"reason": "nothing_to_send"}`, `409 {"reason": "no_responsible"}`,
 `409 {"reason": "responsible_unavailable"}` (no longer invited or active, or no longer a holder) and
 `502 {"reason": "mail_failed"}`.
+
+### Handling requests
+
+A holder of `games-handle`, and an admin, sees every sent request and may answer it. A coach who is
+neither sees their own requests
+and those for the games of the teams they coach, with suggestions and comments. Everyone else,
+visitors included, sees only that a game is accepted: no name, suggestion or comment leaves the
+server for them.
+
+On the Game schedule each game's newest request is marked on it, and its details show the requests.
+The box **Requests**, for the handler and for coaches, lists the games with a request that the
+reader follows. An **accepted** game stays at its old time with "Moves to <day time>", and an
+outline at the new time opens it. A game added by hand is moved at once. The link in the mails,
+`/calendar/games?requests=true`, opens the list with Requests ticked.
+
+The handler answers a request, each time with a comment or none, which takes the place of the one
+before:
+
+- **Set in progress**, while it is requested or in progress.
+- **Accept** an exact day and start, also outside the suggestions. The form says what the
+  [clash rules](#clashes) say of it, as a warning only. An accepted request can be accepted again
+  with another time.
+- **Decline**. With a new suggestion the request is in progress again, and the handler accepts it or
+  another time later; without one it stays declined and a coach may ask again. Declining an accepted
+  request moves a game added by hand back to where it was asked from.
+
+The requester can **take back** their own request while it is requested or in progress, after a
+question. It is deleted, and the responsible user gets one mail about it. It is taken back also
+where no mail can be sent, and the page then says so.
+
+| Route | Permission | Answers |
+|---|---|---|
+| `GET /games/requests/sent` | `calendar.games.read` | `200 {"requests", "handles"}`: each `{"id", "game", "games", "state", "agreed_at", "details"}`, `games` being the ids of the game's entries; `details`, with `{"mine", "requester", "suggestions", "comment", "answer", "offer"}`, only for who follows it. `handles` is whether the caller answers requests |
+| `POST /games/requests/{id}/state` with `{"state", "comment"}` | `calendar.games.handle` | `204`. `state` is `in_progress`, `accepted` with `starts_at` as `2027-08-16T18:00`, or `declined` with an optional `suggestion`. `404 {"reason": "request_unknown"}`, `409 {"reason": "request_closed"}`, `400` with `time_invalid`, `date_past`, `window_invalid`, `comment_too_long` or `suggestions_invalid` |
+| `POST /games/requests/{id}/check` with `{"starts_at"}` | `calendar.games.handle` | `200 {"verdict"}`, as of a suggestion |
+| `POST /games/requests/{id}/take-back` with `{}` | `calendar.games.reschedule` | `200 {"mailed"}`; `404 {"reason": "request_unknown"}` for another user's, `409 {"reason": "request_closed"}` for an accepted or declined one |
+
+The audit log has `calendar.request.state_set`, with the request's id and state, and
+`calendar.request.taken_back`, with its id. No comment is logged.
 
 ### Saved filters
 
@@ -1014,7 +1057,7 @@ The filters and the view are saved, one of each to every user and tile, and are 
 page is opened again: a logged-in user's on the server, a visitor's in the browser's local storage
 under the tile's id, both as `{"teams", "season", "kinds", "origins", "club_events", "view"}`. Each
 change is saved at once. The game schedule also keeps [the picked coaches and its boxes](#picks-on-the-game-schedule),
-as `"coaches"`, `"clashes"` and `"other_halls"`, each left out by the server when nothing is picked or
+as `"coaches"`, `"clashes"`, `"other_halls"` and `"requests"`, each left out by the server when nothing is picked or
 ticked, and its [own links](#own-links) as `"links"`, a list of `{"coach", "team"}`, left out when there are none. "Reset", under "Filters", clears what is saved but the links, which say who the reader is, and goes back to how the
 page first opens. The date is not saved: a page opens on today, or on the first day of a saved
 season that is over. A saved team or season that the page no longer has to pick from is dropped as
@@ -1091,6 +1134,8 @@ Above "Filters" stand, always in view:
   without a venue is in no known hall.
 - **No coach**, with two or more coaches picked: the matches that [none of them can take](#group-mode).
   It is not saved with the filter.
+- **Requests**, for the handler and for coaches: the games with a [request](#handling-requests) they
+  follow. With another box ticked, the games of either.
 
 With coaches picked, the teams of those coaches and the teams picked under "Filters" are listed
 together, without games of no team, and the marks and the boxes go by the picked coaches and the
