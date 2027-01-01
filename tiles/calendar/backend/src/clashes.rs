@@ -200,20 +200,20 @@ fn town(venue: &str) -> String {
     parts.find(|part| !part.is_empty()).unwrap_or_default()
 }
 
-/// The clash of two games by their times and, for one team, their halls.
+/// The clash of two games by their times, for a coach they share, and, for one
+/// team, by their halls. Between halls, one team's games go by the day alone.
 fn between(one: &Game, other: &Game) -> Option<Mark> {
-    if one.side == other.side {
-        let same_day = one.first_day <= other.last_day && other.first_day <= one.last_day;
-        return by_halls(one.halls(other), Mark::Clash).filter(|_| same_day);
-    }
-    if !one
+    let shared = one
         .coaches
         .iter()
-        .any(|&(coach, _)| other.coached_by(coach))
-    {
-        return None;
+        .any(|&(coach, _)| other.coached_by(coach));
+    let times = by_times(one, other).filter(|_| shared);
+    if one.side != other.side {
+        return times;
     }
-    by_times(one, other)
+    let same_day = one.first_day <= other.last_day && other.first_day <= one.last_day;
+    let halls = by_halls(one.halls(other), Mark::Clash).filter(|_| same_day);
+    halls.max(times.filter(|_| overlap(one, other)))
 }
 
 /// Whether the busy times of the two overlap.
@@ -554,8 +554,24 @@ mod tests {
                 vec![],
             ),
             (
-                "two games of one team are never a time clash",
+                "two games of one team that overlap in one hall",
                 vec![ten(), game(2, "P12", 10, (10, 0), (11, 0), "North Hall")],
+                both(Clash),
+            ),
+            (
+                "two cups of one team that overlap in one hall",
+                vec![
+                    cup(ten()),
+                    cup(game(2, "P12", 10, (10, 0), (11, 0), "North Hall")),
+                ],
+                both(SameCup),
+            ),
+            (
+                "two overlapping games of one unpaired team have no coach",
+                vec![
+                    game(1, "P5", 10, (10, 0), (11, 0), "North Hall"),
+                    game(2, "P5", 10, (10, 0), (11, 0), "North Hall"),
+                ],
                 vec![],
             ),
             (

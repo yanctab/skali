@@ -314,9 +314,15 @@ fn crowded_days(games: &[Game], shared: &[&Game], fixed: &[Vec<&Game>]) -> HashS
         .collect()
 }
 
-/// Whether nobody can be at both by their times.
+/// Whether nobody can be at both by their times. Two games of one team can only
+/// be at the same time: between halls, theirs is the rule of the day.
 fn conflicts(one: &Game, other: &Game) -> bool {
-    one.side != other.side && !one.set_aside(other) && clashes::by_times(one, other).is_some()
+    !one.set_aside(other)
+        && if one.side == other.side {
+            clashes::overlap(one, other)
+        } else {
+            clashes::by_times(one, other).is_some()
+        }
 }
 
 /// Whether the two share a day.
@@ -434,12 +440,9 @@ impl Search<'_> {
         let of = self.games[game];
         let theirs = given.iter().map(|&index| self.games[index]);
         let theirs: Vec<&Game> = theirs.chain(self.fixed[coach].iter().copied()).collect();
-        // One team's games in one hall may overlap
         let at_once = |&index: &usize| {
             let other = self.games[index];
-            !of.set_aside(other)
-                && clashes::overlap(of, other)
-                && (of.side != other.side || other_hall(of, other))
+            !of.set_aside(other) && clashes::overlap(of, other)
         };
         if let Some(other) = given.iter().copied().find(at_once) {
             return Some((other, Why::Time));
@@ -820,6 +823,46 @@ mod tests {
         assert_eq!(
             suggested(&grouped(&events, &coaches, &[])),
             [(1, Some("Kim")), (2, Some("Bo"))]
+        );
+    }
+
+    #[test]
+    fn overlapping_games_of_one_team_in_one_hall_need_a_coach_each() {
+        let coaches = [coach("Kim", &["P1"]), coach("Bo", &["P1"])];
+        let matches = [
+            game(1, "P1", 10, (10, 0), "North Hall"),
+            game(2, "P1", 10, (10, 45), "North Hall"),
+            game(3, "P1", 10, (10, 45), "North Hall"),
+        ];
+        let cups = matches.clone().map(|game| Listed {
+            kind: Kind::Cup,
+            ..game
+        });
+        for events in [matches, cups] {
+            let games = grouped(&events, &coaches, &[]);
+            assert_eq!(
+                suggested(&games),
+                [(1, Some("Kim")), (2, Some("Bo")), (3, None)]
+            );
+            let why: Vec<Why> = games[2].taken.iter().map(|taken| taken.why).collect();
+            assert_eq!(why, [Why::Time, Why::Time]);
+        }
+    }
+
+    #[test]
+    fn games_of_one_team_that_do_not_overlap_may_go_to_one_coach() {
+        let coaches = [coach("Kim", &["P1"]), coach("Bo", &["P1"])];
+        let events = [
+            // The second gathers as the first ends
+            game(1, "P1", 10, (10, 0), "North Hall"),
+            game(2, "P1", 10, (11, 30), "North Hall"),
+            // Two days, two halls and less than the tight margin between them
+            game(3, "P1", 11, (22, 45), "North Hall"),
+            game(4, "P1", 12, (0, 30), "South Hall"),
+        ];
+        assert_eq!(
+            suggested(&grouped(&events, &coaches, &[])),
+            [1, 2, 3, 4].map(|id| (id, Some("Kim")))
         );
     }
 
