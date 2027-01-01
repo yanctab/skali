@@ -278,6 +278,8 @@ mv "$key" "$key.away"
 command age-keygen -o "$key" 2> /dev/null
 refuses "secrets-check with another key says that the secrets are not encrypted to it" "holds another key" checks club
 check "and how to fix it" grep -qF "Put your copy of the right key there" "$tmp/refusal"
+check "without naming --old-key, which secrets-check does not take" \
+    bash -c '! grep -qF -- --old-key "$0"' "$tmp/refusal"
 check "without showing a key" no_key_shows
 printf 'AGE-SECRET-KEY-1NOTAKEY\n' > "$key"
 refuses "secrets-check with a broken key file says so" "$key is not an age key" checks club
@@ -416,6 +418,8 @@ rekeys() {
         # a new data key too: every value is encrypted anew
         [[ "$(grep ^BACKUP_STORAGE_ACCESS "$secrets")" != "$(grep ^BACKUP_STORAGE_ACCESS "$tmp/before")" ]]
 }
+refuses "secrets-rekey without the old key, after a changed key, names --old-key" \
+    "After a changed key, give the old one with --old-key <file>" just secrets-rekey club
 reset_cluster
 check "secrets-rekey encrypts the secrets anew, for the keys of .sops.yaml only" rekeys
 rekey_shows_nothing() { ! grep -q 'not-a-real-secret\|AGE-SECRET-KEY' "$STATE/calls" "$tmp/said"; }
