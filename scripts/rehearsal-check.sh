@@ -7,8 +7,10 @@
 #
 #   rehearsal-check.sh [--own-cluster] [--keep]
 #       --own-cluster  in a cluster of its own, skali-rehearsal, which it loses
-#                      whole and brings back; the shared one is not touched
-#       --keep         leaves what it made, to look at; the next run removes it
+#                      whole and brings back; the shared one is not touched. It does
+#                      not start when that cluster or a stand-in of it is there
+#       --keep         leaves what it made, to look at; the next run removes it, but
+#                      with --own-cluster it refuses, and says how to remove it
 #
 # GitHub is stood in for by a bare repo, which a git server in the cluster's
 # network hands to Argo CD, and by a `gh` of this script's own, which
@@ -69,6 +71,8 @@ steps=(
 )
 [[ -z "$own" ]] || steps[8]="a lost cluster comes back from the repo, the key and the storage"
 passed=0 running="" cleaning="" storage_started="" images=() release_images=() password_token=""
+# what this run has made of the cluster of its own: only that is removed
+made_cluster="" made_git="" made_storage=""
 
 # --- reporting ---
 
@@ -98,7 +102,10 @@ on_exit() {
     fi
     if [[ -n "$cleaning" && -z "$keep" ]]; then
         local what="the scratch deployment $deployment and its backups"
-        [[ -z "$own" ]] || what="the cluster $SKALI_CLUSTER, its stand-ins and its backups"
+        if [[ -n "$own" ]]; then
+            what="the cluster $SKALI_CLUSTER, its stand-ins and its backups"
+            [[ -n "$made_cluster" ]] || what="what this run made for the cluster $SKALI_CLUSTER"
+        fi
         if clean_up >> "$log" 2>&1; then
             echo "removed $what"
         else
@@ -426,6 +433,10 @@ serve_repo() {
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 DOCKERFILE
+    if [[ -n "$own" ]]; then
+        not_there git
+        made_git=1
+    fi
     # on the cluster's network only, as the backup storage
     docker run -d --name "$git_server" --network "k3d-$SKALI_CLUSTER" --user "$(id -u):$(id -g)" \
         -v "$remote:/srv/skali.git:ro" "$git_server" git daemon --export-all --reuseaddr --base-path=/srv /srv >> "$log"
@@ -433,10 +444,9 @@ DOCKERFILE
 
 # `just argocd-up` reads the repo itself, from here, under the address that Argo
 # CD gets: so the git server's number in the cluster's network, not its name. The
-# network is made before the cluster, which then takes it, and outlives it
+# network is there before the cluster, which then takes it: `claim` made it
 serve_repo_by_number() {
     local network="k3d-$SKALI_CLUSTER" number
-    docker network create "$network" >> "$log"
     serve_repo
     number="$(docker inspect "$git_server" |
         jq -r --arg network "$network" '.[0].NetworkSettings.Networks[$network].IPAddress')"
@@ -455,19 +465,75 @@ remove_from_cluster() {
     kube delete namespace "$namespace" --ignore-not-found --timeout=10m
 }
 
-# The cluster of its own and all that goes with it: its stand-ins, its backup
-# storage with the backups, its network and its folder
+# --- the cluster of its own: never another's ---
+
+# there <cluster|git|storage|network>...: prints, for each of them that is on
+# this machine, the command that removes it
+there() {
+    local kind found
+    for kind in "$@"; do
+        case "$kind" in
+            cluster)
+                found="$(cluster_state)" || return 1
+                [[ -z "$found" ]] || echo "  k3d cluster delete $SKALI_CLUSTER"
+                ;;
+            git)
+                found="$(docker ps -a --format '{{.Names}}')" || return 1
+                ! grep -qxF "$git_server" <<< "$found" || echo "  docker rm -f $git_server"
+                ;;
+            storage) # its container or its volume: the recipe removes both
+                found="$(docker ps -a --format '{{.Names}}' && docker volume ls --format '{{.Name}}')" || return 1
+                ! grep -qxF "$SKALI_BACKUP_STORAGE" <<< "$found" ||
+                    echo "  SKALI_CLUSTER=$SKALI_CLUSTER just backup-storage-delete"
+                ;;
+            network)
+                found="$(docker network ls --format '{{.Name}}')" || return 1
+                ! grep -qxF "k3d-$SKALI_CLUSTER" <<< "$found" || echo "  docker network rm k3d-$SKALI_CLUSTER"
+                ;;
+        esac
+    done
+}
+
+# not_there <kind>...: ends the run when one of them has appeared since the start
+not_there() {
+    local found
+    found="$(there "$@")" || fail "Docker could not be asked what is there"
+    [[ -z "$found" ]] || fail "not made by this run, so left as it is; it is removed with:"$'\n'"$found"
+}
+
+# Ends the run, before it has changed anything, when the cluster or a stand-in
+# of it is there; else takes the name, by making the network. Docker makes only
+# one of a name, so of two runs that start at once one ends here
+claim() {
+    local found
+    found="$(there cluster git storage network)" || die "Docker could not be asked what is there"
+    [[ -z "$found" ]] || die "another rehearsal is running, or one was left behind (--keep, or a run that
+was killed): the cluster $SKALI_CLUSTER or a stand-in of it is there. Nothing was changed.
+When no other run is going on, remove what is left with:
+$found"
+    docker network create "k3d-$SKALI_CLUSTER" > /dev/null ||
+        die "the network k3d-$SKALI_CLUSTER could not be made: another rehearsal may just have started"
+}
+
+# What this run made of the cluster of its own: the cluster, its stand-ins, its
+# backup storage with the backups, its folder and, last, as it holds the name,
+# its network
 remove_own_cluster() {
-    local status=0
+    local status=0 state
     # never the shared one's
     [[ "$SKALI_CLUSTER" != skali ]] || return 1
-    k3d cluster delete "$SKALI_CLUSTER" || status=1
-    docker rm -f "$git_server" > /dev/null 2>&1
-    "$SKALI_DIR/scripts/backup-storage.sh" delete || status=1
+    [[ -z "$made_cluster" ]] || k3d cluster delete "$SKALI_CLUSTER" || status=1
+    [[ -z "$made_git" ]] || docker rm -f "$git_server" > /dev/null 2>&1
+    [[ -z "$made_storage" ]] || "$SKALI_DIR/scripts/backup-storage.sh" delete || status=1
+    # a cluster that this run did not make uses the folder and the network
+    if [[ -z "$made_cluster" ]]; then
+        state="$(cluster_state)" || return 1
+        [[ -z "$state" ]] || return "$status"
+    fi
+    rm -rf "$SKALI_CLUSTER_DIR" || status=1
     if docker network inspect "k3d-$SKALI_CLUSTER" > /dev/null 2>&1; then
         docker network rm "k3d-$SKALI_CLUSTER" || status=1
     fi
-    rm -rf "$SKALI_CLUSTER_DIR" || status=1
     return "$status"
 }
 
@@ -486,7 +552,7 @@ clean_up() {
             docker exec "k3d-$SKALI_CLUSTER-server-0" crictl rmi "docker.io/library/$image" > /dev/null 2>&1
         done
     else
-        note_test_images
+        [[ -z "$made_cluster" ]] || note_test_images
         remove_own_cluster || status=1
         used="$(KUBECACHEDIR="$shared_dir/cache" kubectl --kubeconfig "$shared_dir/kubeconfig" --request-timeout=30s get pods -A \
             -o 'jsonpath={.items[*].spec.containers[*].image}' 2> /dev/null)"
@@ -553,11 +619,16 @@ check() {
         kube -n argocd get deployment argocd-repo-server > /dev/null ||
             die "Argo CD is not there: run 'just argocd-up' first"
     fi
+    exec 3>&1 4>&2
+    trap 'exit 130' INT TERM HUP
+    # before the log of another run is emptied
+    if [[ -n "$own" ]]; then
+        claim
+        cleaning=1
+    fi
+    trap on_exit EXIT
     mkdir -p "$shared_dir"
     : > "$log"
-    exec 3>&1 4>&2
-    trap on_exit EXIT
-    trap 'exit 130' INT TERM HUP
     echo "everything it says and does is in $log"
 
     local before noted closed restored database
@@ -573,7 +644,8 @@ check() {
         load_images
         serve_repo
     else
-        remove_own_cluster >> "$log" 2>&1
+        # a folder without a cluster or a network is nobody's
+        rm -rf "$SKALI_CLUSTER_DIR"
         prepare_repo
         releases
         serve_repo_by_number
@@ -581,6 +653,9 @@ check() {
 
     step "${steps[1]}"
     if [[ -n "$own" ]]; then
+        # the releases took a while to build
+        not_there cluster storage
+        made_cluster=1 made_storage=1
         argocd_up
         load_images
     fi

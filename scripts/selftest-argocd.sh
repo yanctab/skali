@@ -853,6 +853,109 @@ cleans_up_its_own_cluster() {
 }
 check "rehearsal-check --own-cluster removes its cluster and stand-ins, also when a step fails" cleans_up_its_own_cluster
 
+# --- rehearsal-check --own-cluster and what it did not make ---
+
+# From here on docker and k3d also show what $STATE/there-<what> says is there,
+# as another run would have made it
+mv "$tmp/bin/docker" "$tmp/bin/docker.plain"
+mv "$tmp/bin/k3d" "$tmp/bin/k3d.plain"
+cat > "$tmp/bin/docker" << 'STUB'
+#!/usr/bin/env bash
+there() { [[ -e "$STATE/there-$1" ]]; }
+case "$*" in
+    "ps -a --format {{.Names}}")
+        ! there git || echo skali-rehearsal-cluster-git
+        ! there storage || echo skali-rehearsal-backup-storage
+        ;;
+    "volume ls --format {{.Name}}") ! there volume || echo skali-rehearsal-backup-storage ;;
+    "network ls --format {{.Name}}") ! there network || echo k3d-skali-rehearsal ;;
+    "network create k3d-skali-rehearsal") [[ ! -e "$STATE/fail-claim" ]] || exit 1 ;;
+    # the git server's image, built after the releases: where another's cluster
+    # appears, and where a person presses Ctrl-C
+    "build -q -t skali-rehearsal-cluster-git -")
+        [[ ! -e "$STATE/appears" ]] || touch "$STATE/there-cluster"
+        [[ ! -e "$STATE/stop" ]] || kill -TERM "$PPID"
+        ;;
+esac
+exec "$(dirname "$0")/docker.plain" "$@"
+STUB
+cat > "$tmp/bin/k3d" << 'STUB'
+#!/usr/bin/env bash
+if [[ "$1 $2" == "cluster list" && -e "$STATE/there-cluster" ]]; then
+    echo '[{"name":"skali-rehearsal","serversRunning":1}]'
+    exit 0
+fi
+exec "$(dirname "$0")/k3d.plain" "$@"
+STUB
+chmod +x "$tmp/bin/docker" "$tmp/bin/k3d"
+
+# the calls that make, change or remove a cluster or a stand-in
+changing='^k3d (cluster (create|start|stop|delete)|image import)|^docker (run|rm|rmi|build|start|stop|exec|volume (create|rm)|network (create|rm|connect))( |$)'
+
+# a run of the check, with the folder and the log of another one in place
+checks_beside_another() {
+    rm -rf "$data/skali" "$data/skali-rehearsal"
+    mkdir -p "$data/skali-rehearsal" "$data/skali" "$repo/tiles/hello/backend/migrations"
+    echo theirs > "$data/skali-rehearsal/theirs"
+    echo "their log" > "$data/skali/rehearsal-cluster.log"
+    echo "SELECT 1;" > "$repo/tiles/hello/backend/migrations/0001_hello.sql"
+    ! SKALI_HTTPS_PORT=1 cluster_just rehearsal-check --own-cluster
+}
+
+refuses_what_is_there() {
+    local what removal
+    while read -r what removal; do
+        fresh
+        touch "$state/there-$what"
+        checks_beside_another || { said; return 1; }
+        grep -q 'another rehearsal is running, or one was left behind' "$tmp/said" &&
+            grep -qxF "  $removal" "$tmp/said" || { echo "$what"; said; return 1; }
+        ! grep -qE "$changing" "$state/calls" || { echo "$what"; cat "$state/calls"; return 1; }
+        [[ -f "$data/skali-rehearsal/theirs" && "$(cat "$data/skali/rehearsal-cluster.log")" == "their log" ]] ||
+            { echo "$what: files changed"; return 1; }
+    done << 'CASES'
+cluster k3d cluster delete skali-rehearsal
+git docker rm -f skali-rehearsal-cluster-git
+storage SKALI_CLUSTER=skali-rehearsal just backup-storage-delete
+volume SKALI_CLUSTER=skali-rehearsal just backup-storage-delete
+network docker network rm k3d-skali-rehearsal
+CASES
+}
+check "rehearsal-check --own-cluster refuses a cluster or stand-in that is there, and changes nothing" \
+    refuses_what_is_there
+
+# another run takes the name between the look and the claim
+loses_the_claim() {
+    fresh
+    touch "$state/fail-claim"
+    checks_beside_another || { said; return 1; }
+    ! grep -E "$changing" "$state/calls" | grep -qvx 'docker network create k3d-skali-rehearsal' &&
+        [[ -f "$data/skali-rehearsal/theirs" && "$(cat "$data/skali/rehearsal-cluster.log")" == "their log" ]] ||
+        { said; cat "$state/calls"; return 1; }
+}
+check "rehearsal-check --own-cluster changes nothing when another run takes the name first" loses_the_claim
+
+# leaves_the_others <state file...>: a cluster appears while the releases are built
+leaves_the_others() {
+    local each
+    fresh
+    for each in appears "$@"; do touch "$state/$each"; done
+    checks_beside_another || { said; return 1; }
+    ! grep -qE '^k3d (cluster (create|start|delete)|image import)|^docker (rm -f skali-rehearsal-backup|volume rm|network rm)' \
+        "$state/calls" || { said; cat "$state/calls"; return 1; }
+}
+leaves_the_others_after_a_failure() {
+    leaves_the_others && grep -q '^FAILED ' "$tmp/said" && grep -q '^docker rm -f skali-rehearsal-cluster-git' "$state/calls" ||
+        { said; return 1; }
+}
+check "rehearsal-check --own-cluster leaves a cluster that appeared meanwhile, and removes what it made" \
+    leaves_the_others_after_a_failure
+leaves_the_others_after_ctrl_c() {
+    leaves_the_others stop && ! grep -q '^docker run -d --name skali-rehearsal-cluster-git' "$state/calls" &&
+        ! grep -q '^docker rm -f' "$state/calls" || { said; cat "$state/calls"; return 1; }
+}
+check "rehearsal-check --own-cluster leaves what it did not make when it is stopped" leaves_the_others_after_ctrl_c
+
 if ((failed)); then
     echo "$failed selftest check(s) failed."
     exit 1

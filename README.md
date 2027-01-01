@@ -1007,11 +1007,16 @@ reads the shared cluster: `skali-demo`, `skali-demo-production` and the shared b
 as they were. At the end it removes the cluster, the git server, its backup storage with the
 backups, its network and its folder, also after a step has failed.
 
+It never uses or removes what it did not make. When the cluster `skali-rehearsal`, its git server,
+its backup storage or that storage's volume, or its network is there, another run is going on, or one
+was left behind, with `--keep` or by being killed. The run then changes nothing and prints the
+commands that remove what is there. Run them only when no other run is going on.
+
 It has its own of everything that the shared cluster has: the folder
 `~/.local/share/skali-rehearsal`, with a certificate authority of its own, the storage
 `skali-rehearsal-backup-storage`, and HTTPS on port 8443. With `--keep`, its Argo CD is at
-<https://argocd.localhost:8443>, and `just rehearsal-check --own-cluster` removes it all at the
-start of the next run. What it does and says is in
+<https://argocd.localhost:8443>, and the next `just rehearsal-check --own-cluster` refuses to start
+and prints the commands that remove it all. What it does and says is in
 `~/.local/share/skali/rehearsal-cluster.log`.
 
 **What it costs.** A run took 16 minutes on a machine with 32 cores and 61 GB of memory that had
