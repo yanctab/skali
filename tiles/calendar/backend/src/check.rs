@@ -91,11 +91,12 @@ pub struct Calendar<'a> {
 }
 
 /// The other entries of an internal game: each of two of our teams has one, of
-/// the same sides at the same time and place.
+/// the same sides at the same time and place. A cup cannot be moved, so is none.
 pub fn twins<'a>(game: &'a Listed, events: &'a [Listed]) -> impl Iterator<Item = &'a Listed> {
     let sides = |event: &Listed| Some((event.home.clone()?, event.away.clone()?));
     events.iter().filter(move |other| {
         other.id != game.id
+            && other.kind == Kind::Match
             && other.team != game.team
             && other.starts_at == game.starts_at
             && other.venue == game.venue
@@ -168,7 +169,7 @@ fn claim(game: &Listed, suggestion: &Suggestion, timezone: Tz) -> Listed {
     }
 }
 
-/// The matches a suggestion for `moved` meets: the coming ones and those the
+/// The matches and cups a suggestion for `moved` meets: the coming ones and those the
 /// sent requests claim, each with where it comes from.
 fn others(moved: &[i64], calendar: &Calendar) -> Vec<(Listed, Source)> {
     let timezone = calendar.timezone;

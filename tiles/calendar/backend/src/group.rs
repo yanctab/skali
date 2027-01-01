@@ -86,7 +86,7 @@ pub fn among(mut games: Vec<GroupGame>, listed: &[Listed]) -> Group {
     Group { games }
 }
 
-/// The coming matches that need one of `coaches`, who are in the order they
+/// The coming matches and cups with a venue that need one of `coaches`, who are in the order they
 /// were picked. `picked` are the teams picked besides them.
 pub fn group(
     events: &[Listed],
@@ -110,7 +110,9 @@ fn group_within(
     margin: TimeDelta,
 ) -> (Vec<GroupGame>, usize) {
     let by_id: HashMap<i64, &Listed> = events.iter().map(|event| (event.id, event)).collect();
-    let games = clashes::coming(events, paired, None, now, margin);
+    let mut games = clashes::coming(events, paired, None, now, margin);
+    // Not final: nobody can tell what a game without a venue clashes with
+    games.retain(|game| !game.hall.is_empty());
     let shared_teams = shared_teams(coaches, picked);
     let team = |game: &Game| by_id[&game.id].team.as_str();
     let (shared, others): (Vec<&Game>, Vec<&Game>) = games

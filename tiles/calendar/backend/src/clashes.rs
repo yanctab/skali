@@ -1,4 +1,4 @@
-//! The clash rules: which coming matches a coach cannot be at.
+//! The clash rules: which coming matches and cups a coach cannot be at.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -17,6 +17,8 @@ use crate::source::{Kind, Status};
 pub enum Mark {
     /// A clash with a match that has no venue, whose time is likely not final
     NotFinal,
+    /// Two cups in one town that overlap: the coach can likely be at both
+    SameCup,
     Tight,
     Clash,
 }
@@ -127,6 +129,8 @@ pub(crate) struct Game<'a> {
     pub(crate) last_day: NaiveDate,
     /// Empty when none is written.
     pub(crate) hall: String,
+    /// The town of a cup's venue; none for a match.
+    cup_town: Option<String>,
     /// Under this between the two, they are tight.
     margin: TimeDelta,
 }
@@ -179,6 +183,13 @@ fn compared(text: &str) -> String {
         .collect()
 }
 
+/// The town of a venue: the part after the last comma, or the whole venue where
+/// there is none.
+fn town(venue: &str) -> String {
+    let mut parts = venue.rsplit(',').map(compared);
+    parts.find(|part| !part.is_empty()).unwrap_or_default()
+}
+
 /// The clash of two games by their times and, for one team, their halls.
 fn between(one: &Game, other: &Game) -> Option<Mark> {
     if one.side == other.side {
@@ -203,14 +214,20 @@ pub(crate) fn overlap(one: &Game, other: &Game) -> bool {
 /// The clash of two teams' games by their times, whoever coaches them.
 pub(crate) fn by_times(one: &Game, other: &Game) -> Option<Mark> {
     if overlap(one, other) {
-        let known = !one.hall.is_empty() && !other.hall.is_empty();
-        return Some(if known { Mark::Clash } else { Mark::NotFinal });
+        let mark = if one.hall.is_empty() || other.hall.is_empty() {
+            Mark::NotFinal
+        } else if one.cup_town.is_some() && one.cup_town == other.cup_town {
+            Mark::SameCup
+        } else {
+            Mark::Clash
+        };
+        return Some(mark);
     }
     let gap = (other.busy_from - one.busy_to).max(one.busy_from - other.busy_to);
     by_halls(one.halls(other), Mark::Tight).filter(|_| gap < one.margin)
 }
 
-/// The coming matches that are not cancelled, the earliest first. A coach is
+/// The coming matches and cups that are not cancelled, the earliest first. A coach is
 /// one person by the user linked to it, and a coach without one has no clashes.
 pub(crate) fn coming<'a>(
     events: &[Listed],
@@ -221,7 +238,7 @@ pub(crate) fn coming<'a>(
 ) -> Vec<Game<'a>> {
     let mut games: Vec<_> = events
         .iter()
-        .filter(|event| event.kind == Kind::Match)
+        .filter(|event| matches!(event.kind, Kind::Match | Kind::Cup))
         .filter(|event| event.status == Status::Scheduled && !event.team.is_empty())
         .filter(|event| event.ends_at > now)
         .map(|event| {
@@ -248,6 +265,7 @@ pub(crate) fn coming<'a>(
                 first_day: event.starts_at.date_naive(),
                 last_day: last.max(event.starts_at).date_naive(),
                 hall: compared(&event.venue),
+                cup_town: (event.kind == Kind::Cup).then(|| town(&event.venue)),
                 margin,
             }
         })
@@ -300,9 +318,9 @@ fn changes_of_hall(games: &[Game]) -> Vec<((usize, usize), Mark)> {
     changes
 }
 
-/// The coming matches among `events` on a day on which their team, or one of
+/// The coming matches and cups among `events` on a day on which their team, or one of
 /// their `checked` coaches (every coach when none), has games in other halls.
-/// A match without a venue is in no known hall.
+/// One without a venue is in no known hall.
 pub fn other_halls(
     events: &[Listed],
     teams: &HashMap<String, Team>,
@@ -425,6 +443,12 @@ mod tests {
         }
     }
 
+    /// The same entry as a cup.
+    fn cup(mut game: Listed) -> Listed {
+        game.kind = Kind::Cup;
+        game
+    }
+
     fn all_day(mut game: Listed) -> Listed {
         game.all_day = true;
         game.gathers_at = game.starts_at;
@@ -476,7 +500,7 @@ mod tests {
 
     #[test]
     fn each_rule_marks_its_games_and_no_others() {
-        use Mark::{Clash, NotFinal, Tight};
+        use Mark::{Clash, NotFinal, SameCup, Tight};
         let both = |mark| vec![(1, mark), (2, mark)];
         let p12 = |from, to| game(1, "P12", 10, from, to, "North Hall");
         let f11 = |from, to, venue| game(2, "F11", 10, from, to, venue);
@@ -614,6 +638,122 @@ mod tests {
                 ],
                 both(Clash),
             ),
+            (
+                "a cup and a match that overlap, also in one town",
+                vec![
+                    cup(p12((10, 0), (11, 0))),
+                    f11((10, 0), (11, 0), "North Hall"),
+                ],
+                both(Clash),
+            ),
+            (
+                "a cup is tight as a match is",
+                vec![ten(), cup(f11((11, 59), (13, 0), "South Hall"))],
+                both(Tight),
+            ),
+            (
+                "one team in two halls on a day, one of them a cup",
+                vec![
+                    ten(),
+                    cup(game(2, "P12", 10, (17, 0), (18, 0), "South Hall")),
+                ],
+                both(Clash),
+            ),
+            (
+                "three halls in a day, cups among them",
+                vec![
+                    cup(game(1, "P12", 10, (9, 0), (10, 0), "North Hall")),
+                    cup(game(2, "F11", 10, (12, 0), (13, 0), "South Hall")),
+                    game(3, "P12", 10, (15, 0), (16, 0), "West Hall"),
+                ],
+                vec![(1, Clash), (2, Clash), (3, Clash)],
+            ),
+            (
+                "not final: two cups without venues that overlap",
+                vec![
+                    cup(game(1, "P12", 10, (10, 0), (11, 0), "")),
+                    cup(f11((10, 0), (11, 0), "")),
+                ],
+                both(NotFinal),
+            ),
+            (
+                "same cup: halls of one town, written otherwise",
+                vec![
+                    cup(game(
+                        1,
+                        "P12",
+                        10,
+                        (10, 0),
+                        (11, 0),
+                        "North Hall, Lake Town",
+                    )),
+                    cup(f11((10, 0), (11, 0), "South Hall, A Road,laketown ")),
+                ],
+                both(SameCup),
+            ),
+            (
+                "same cup: one venue without a comma",
+                vec![
+                    cup(p12((10, 0), (11, 0))),
+                    cup(f11((10, 0), (11, 0), "north hall")),
+                ],
+                both(SameCup),
+            ),
+            (
+                "two cups that overlap in two towns",
+                vec![
+                    cup(game(
+                        1,
+                        "P12",
+                        10,
+                        (10, 0),
+                        (11, 0),
+                        "North Hall, Lake Town",
+                    )),
+                    cup(f11((10, 0), (11, 0), "North Hall, Hill Town")),
+                ],
+                both(Clash),
+            ),
+            (
+                "cups of one town that do not overlap are tight",
+                vec![
+                    cup(game(
+                        1,
+                        "P12",
+                        10,
+                        (10, 0),
+                        (11, 0),
+                        "North Hall, Lake Town",
+                    )),
+                    cup(f11((11, 59), (13, 0), "South Hall, Lake Town")),
+                ],
+                both(Tight),
+            ),
+            (
+                "the worst mark: tight outweighs same cup",
+                vec![
+                    cup(game(
+                        1,
+                        "P12",
+                        10,
+                        (10, 0),
+                        (11, 0),
+                        "North Hall, Lake Town",
+                    )),
+                    cup(f11((10, 0), (11, 0), "North Hall, Lake Town")),
+                    game(3, "P9", 10, (11, 45), (13, 0), "South Hall"),
+                ],
+                vec![(1, SameCup), (2, Tight), (3, Tight)],
+            ),
+            (
+                "the worst mark: same cup outweighs not final",
+                vec![
+                    cup(ten()),
+                    cup(f11((10, 0), (11, 0), "North Hall")),
+                    game(3, "P12", 10, (17, 0), (18, 0), ""),
+                ],
+                vec![(1, SameCup), (2, SameCup), (3, NotFinal)],
+            ),
         ];
         let got: Vec<_> = cases
             .iter()
@@ -627,7 +767,7 @@ mod tests {
     }
 
     #[test]
-    fn only_coming_matches_that_are_not_cancelled_clash() {
+    fn only_coming_games_that_are_not_cancelled_clash() {
         let other = |change: fn(&mut Listed)| {
             let mut game = game(2, "F11", 10, (10, 0), (11, 0), "South Hall");
             change(&mut game);
@@ -638,14 +778,13 @@ mod tests {
         };
         let cases = [
             other(|game| game.status = Status::Cancelled),
-            other(|game| game.kind = Kind::Cup),
             other(|game| game.kind = Kind::Practice),
             other(|game| game.kind = Kind::Event),
             other(|game| game.team.clear()),
         ];
         assert_eq!(
             cases.map(|events| found(&events, &teams())),
-            [(); 5].map(|()| vec![])
+            [(); 4].map(|()| vec![])
         );
     }
 

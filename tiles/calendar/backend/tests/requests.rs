@@ -298,3 +298,43 @@ fn a_visitor_removes_no_draft() {
         assert_eq!(remove(&app, &app.anonymous(), id).await.0, 401);
     });
 }
+
+#[test]
+fn a_cup_fills_the_time_of_a_suggestion_as_a_match_does() {
+    run(async {
+        let (app, admin, coach) = club().await;
+        let event = json!({
+            "kind": "cup", "team": "F11", "title": "A cup", "venue": "South Hall",
+            "starts_at": "2098-09-01T08:00", "ends_at": "2098-09-01T18:00"
+        });
+        let added = app.send(&admin, "POST", "/events", event).await;
+        assert_eq!(added.status, 201, "{}", added.body);
+        let check = json!({ "game": 1, "suggestions": [draft()["suggestions"][0]] });
+        let answer = app
+            .send(&coach, "POST", "/games/requests/check", check)
+            .await;
+        let verdict = &answer.body["verdicts"][0];
+        assert_eq!(
+            (&verdict["colour"], &verdict["games"][0]["title"]),
+            (&json!("red"), &json!("A cup"))
+        );
+    });
+}
+
+#[test]
+fn a_cup_of_the_same_sides_at_the_same_time_is_no_entry_of_the_match() {
+    run(async {
+        let (app, admin, coach) = club().await;
+        // Only a coach of the cup's team would be one of the match's, were the two one game
+        for (kind, team) in [("match", "P12"), ("cup", "F11")] {
+            let event = json!({
+                "kind": kind, "team": team, "home": "P12", "away": "F11", "venue": "North Hall",
+                "starts_at": "2098-08-11T10:00", "ends_at": "2098-08-11T11:00"
+            });
+            let added = app.send(&admin, "POST", "/events", event).await;
+            assert_eq!(added.status, 201, "{}", added.body);
+        }
+        // The third game of the calendar is the match of P12
+        assert_eq!(asking(&app, &coach, 3).await, [200, 403, 403]);
+    });
+}

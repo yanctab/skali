@@ -227,3 +227,46 @@ fn a_free_coach_given_the_team_in_another_hall_is_told_so() {
         );
     });
 }
+
+#[test]
+fn two_cups_of_one_town_that_overlap_need_two_coaches() {
+    run(async {
+        let (app, admin) = the_10th(&[]).await;
+        for team in ["P14", "P14 Blue"] {
+            let event = json!({
+                "kind": "cup", "team": team, "title": "A cup", "venue": "North Hall, Lake Town",
+                "starts_at": "2098-08-10T10:00", "ends_at": "2098-08-10T11:00"
+            });
+            let added = app.send(&admin, "POST", "/events", event).await;
+            assert_eq!(added.status, 201, "{}", added.body);
+        }
+        let answer = app.get(&admin, BOTH).await;
+        assert_eq!(
+            grouped(&answer.body),
+            [
+                json!(["P14", "Kim Berg", false]),
+                json!(["P14 Blue", "Bo Ek", false])
+            ]
+        );
+    });
+}
+
+#[test]
+fn a_game_without_a_venue_takes_no_part_in_group_mode() {
+    run(async {
+        // F12 is Bo's own: without a venue it does not hold Bo either
+        let (app, admin) = the_10th(&[
+            ("P14", "10:00", "11:00", ""),
+            ("F12", "12:00", "13:00", ""),
+            ("P14 Blue", "12:00", "13:00", "North Hall"),
+        ])
+        .await;
+        let answer = app.get(&admin, BOTH).await;
+        let games = answer.body["group"]["games"].as_array().expect("group");
+        let games: Vec<_> = games
+            .iter()
+            .map(|game| json!([game["team"], game["free"]]))
+            .collect();
+        assert_eq!(games, [json!(["P14 Blue", ["Kim Berg", "Bo Ek"]])]);
+    });
+}
