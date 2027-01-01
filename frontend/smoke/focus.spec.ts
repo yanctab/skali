@@ -1,14 +1,8 @@
-import { expect, logIn, test, type Locator, type Page } from "./fixtures";
+import { asAdmin, expect, test, type Locator, type Page } from "./fixtures";
 
 // Where the keyboard focus is while a change is saved and after it: only a
 // browser takes the focus off a control that is disabled or removed.
 test.use({ viewport: { width: 1440, height: 900 } });
-
-/** Logged in, once the panel says so. */
-async function asAdmin(page: Page) {
-  await logIn(page);
-  await expect(page.getByRole("banner").locator("button[aria-expanded]")).toBeVisible();
-}
 
 /**
  * Holds back each write with `method` to `url` until `answer` is called. It then
@@ -268,6 +262,7 @@ test("a user's groups and tiles keep the focus near what is removed", async ({ p
   const id = await invite(page, "near@example.org", "Near User");
   await send(page, `/api/admin/groups/office/members/${id}`, undefined, "PUT");
   await send(page, "/api/admin/tiles/hello/grants", { kind: "user", user: id });
+  await send(page, "/api/admin/tiles/hello/grants", { kind: "public" });
   await page.goto("/admin/users");
   await page.getByLabel("Search by email or name").fill("near@");
   const user = page.getByRole("list", { name: "Users" }).locator(":scope > li");

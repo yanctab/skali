@@ -1,4 +1,4 @@
-import { test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 
 export { expect, type Locator, type Page } from "@playwright/test";
 
@@ -27,5 +27,15 @@ export async function logIn(page: Page) {
   await page.getByRole("banner").getByRole("link", { name: "Log in" }).click();
   await page.getByLabel("Email").fill("admin@example.org");
   await page.getByLabel("Password").fill("admin-seed-password");
+  // A login is a password hash and several writes, which can take longer than
+  // an expect waits on a busy machine, so its answer is waited for
+  const answered = page.waitForResponse("**/api/auth/login");
   await page.getByRole("button", { name: "Log in" }).click();
+  expect((await answered).status()).toBe(200);
+}
+
+/** Logged in, once the panel says so. */
+export async function asAdmin(page: Page) {
+  await logIn(page);
+  await expect(page.getByRole("banner").locator("button[aria-expanded]")).toBeVisible();
 }

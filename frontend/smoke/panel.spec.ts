@@ -1,4 +1,4 @@
-import { expect, logIn, test, type Page } from "./fixtures";
+import { asAdmin, expect, logIn, test, type Page } from "./fixtures";
 
 // The browser tests, against the whole stack. The account is the admin of `skali seed`.
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -42,6 +42,15 @@ test("the seeded admin logs in, sees the Hello tile and opens Users", async ({ p
   await expect(logOut).toBeInViewport({ ratio: 1 });
   await page.goBack();
   await expect(logOut).toBeHidden();
+});
+
+// A loaded machine can take longer over a login than an expect waits
+test("the login step waits out a slow login", async ({ page }) => {
+  await page.route("**/api/auth/login", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 6_000));
+    await route.fallback();
+  });
+  await asAdmin(page);
 });
 
 // Only a browser has the history, the reload and the page that holds edit view
@@ -89,8 +98,10 @@ test("the edit box fits its content", async ({ page }) => {
   // A few grants. A tick shows only once the server has it, so not `check`
   await tile.click();
   for (const name of ["Board", "Office", "The public: anyone, without logging in"]) {
-    await box.getByRole("checkbox", { name }).click();
-    await expect(box.getByRole("checkbox", { name })).toBeChecked();
+    const grant = box.getByRole("checkbox", { name });
+    // A focus test gives Hello to the public too, and may have done so already
+    if (!(await grant.isChecked())) await grant.click();
+    await expect(grant).toBeChecked();
   }
   for (const email of ["member@example.org", "coach@example.org"]) {
     await box.getByLabel("Add a user").fill(email);
