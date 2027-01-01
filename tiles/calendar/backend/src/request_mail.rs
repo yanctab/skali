@@ -43,6 +43,7 @@ struct Texts {
     little_room: &'static str,
     clash: &'static str,
     tight: &'static str,
+    same_cup: &'static str,
     not_final: &'static str,
     asked: &'static str,
     drafted: &'static str,
@@ -68,6 +69,7 @@ const ENGLISH: Texts = Texts {
     little_room: "Warning, little room:",
     clash: "Clash",
     tight: "Tight",
+    same_cup: "Same cup",
     not_final: "Not final",
     asked: "asked for in a request",
     drafted: "another game in this request",
@@ -93,6 +95,7 @@ const SWEDISH: Texts = Texts {
     little_room: "Varning, knappt om plats:",
     clash: "Krock",
     tight: "Snävt",
+    same_cup: "Samma cup",
     not_final: "Preliminär",
     asked: "önskad i en begäran",
     drafted: "en annan match i samma begäran",
@@ -133,6 +136,7 @@ impl Writer {
         match mark {
             Mark::Clash => self.texts.clash,
             Mark::Tight => self.texts.tight,
+            Mark::SameCup => self.texts.same_cup,
             Mark::NotFinal => self.texts.not_final,
         }
     }

@@ -277,7 +277,7 @@ pub fn list_game_clashes() -> Tool {
                 },
                 "group": {
                     "type": "boolean",
-                    "description": "With two or more coaches: also group, the matches that need \
+                    "description": "With two or more coaches: also group, the games that need \
                                     one of them, each with the suggested coach, who is free, \
                                     who is busy, why a free one is not given it (taken) and \
                                     no_coach where none can take it. Only for \

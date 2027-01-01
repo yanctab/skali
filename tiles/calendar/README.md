@@ -453,7 +453,7 @@ The game schedule's routes are its own, so that its grant opens nothing else.
 |---|---|---|
 | `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing. It also takes `coach`, any number of times, a name of `GET /games/coaches`: those coaches' games are listed with those of `team`, without games of no team (a visitor's `coach` is passed over); and `clashes=true`, `other_halls=true` and `no_coach=true`, the three boxes (`clashes_invalid`, `other_halls_invalid` and `no_coach_invalid` for another value than `true` or `false`). `no_coach` is passed over with fewer than two coaches. `requests=true` is the box [Requests](#handling-requests) (`requests_invalid` for another value) |
 | `POST /games` | `calendar.games.read` | as `GET /games`, with the same parameters, and a body `{"links": [{"coach", "team"}]}`: a visitor's [own links](#own-links), which count where a box is ticked. `400 {"reason": "link_invalid"}` when the body cannot be read; a logged-in user's is passed over |
-| `GET /games/clashes` | `calendar.games.read` | `200 {"games", "coaches", "count"}`: the coming games that [clash](#clashes), the earliest first, each as `GET /games` gives it with `clash`, its mark (`clash`, `tight` or `not-final`), and `clashes`, a list of `{"with", "mark", "coaches"}`: the other game's `id` and the shared coaches' names. `coaches` holds each team's coaches under the calendar's name of it. To a visitor both `coaches` are empty. It takes the parameters of `GET /games` but the boxes: with a `coach`, only the clashes of the checked coaches are told (see [the picks](#picks-on-the-game-schedule)), and `count` is `{"games", "clashing"}`: the coming games that the parameters list, not cancelled, and how many of them clash. With two or more coaches it also has `group`, see [Group mode](#group-mode): `{"games": [...]}`, the listed games that need a coach, each as `GET /games` gives it with `free` (names), `busy` (`{"coach", "game", "hall"}`: their game in the way, and whether it is the hall and not the time), `taken` (`{"coach", "game", "why"}`: who is free but not given a game without `suggested`, with the game they are given that is in the way, and why: `time`, `hall_limit`, `tight` or `team_halls`), `suggested` (a name, or null) and `no_coach` |
+| `GET /games/clashes` | `calendar.games.read` | `200 {"games", "coaches", "count"}`: the coming games that [clash](#clashes), the earliest first, each as `GET /games` gives it with `clash`, its mark (`clash`, `tight`, `same-cup` or `not-final`), and `clashes`, a list of `{"with", "mark", "coaches"}`: the other game's `id` and the shared coaches' names. `coaches` holds each team's coaches under the calendar's name of it. To a visitor both `coaches` are empty. It takes the parameters of `GET /games` but the boxes: with a `coach`, only the clashes of the checked coaches are told (see [the picks](#picks-on-the-game-schedule)), and `count` is `{"games", "clashing"}`: the coming games that the parameters list, not cancelled, and how many of them clash. With two or more coaches it also has `group`, see [Group mode](#group-mode): `{"games": [...]}`, the listed games that need a coach, each as `GET /games` gives it with `free` (names), `busy` (`{"coach", "game", "hall"}`: their game in the way, and whether it is the hall and not the time), `taken` (`{"coach", "game", "why"}`: who is free but not given a game without `suggested`, with the game they are given that is in the way, and why: `time`, `hall_limit`, `tight` or `team_halls`), `suggested` (a name, or null) and `no_coach` |
 | `POST /games/clashes` | `calendar.games.read` | as `GET /games/clashes`, with the same parameters and the body of `POST /games` |
 | `GET /games/coaches` | `calendar.games.read` | `200 {"coaches": [{"name", "teams"}]}`: who can be picked, by name, each with the calendar's names of their teams that have a match or a cup, with those of the caller's [own links](#own-links). Empty to a visitor |
 | `GET /games/events/{id}/description` | `calendar.games.read` | as `GET /events/{id}/description`, of a match or a cup only; another event is `404` |
@@ -464,7 +464,7 @@ The game schedule's routes are its own, so that its grant opens nothing else.
 
 ### Clashes
 
-The clashes are of the coming matches that are not cancelled; cups have none yet. They are part of
+The clashes are of the coming matches and cups that are not cancelled. They are part of
 `calendar.games.read`, so a visitor who is given the game schedule sees them. A game's coaches are
 those of the team of `teams` that its team is [paired](#teams) with; an unpaired team has none.
 Coaches linked to one user are one person, whatever their names; a coach linked to no user has no
@@ -473,29 +473,35 @@ clashes, also where another coach has the same name.
 A coach is busy from the gathering to the end of a game, and of an all-day one from its start to its
 end. Between two games that share a coach:
 
-- **Clash**: the busy times overlap.
+- **Clash**: the busy times overlap, and it is not Same cup.
+- **Same cup**: two cups whose busy times overlap and whose venues are in the same town: the part
+  after the last comma of the venue, or the whole venue where there is none. The mildest of the
+  three, Clash, Tight and Same cup. A cup and a match are never Same cup.
 - **Tight**: they do not overlap, the halls differ, and less than the tight margin is between one's
   end and the other's gathering. The margin is 30 minutes until an admin sets another on the Game
   changes tab: a whole number of minutes from 0 to 120, both included. With 0 no game is Tight by
   its times.
 
-Two games of one team are never a clash by their times. Two rules go by the day:
+A cup counts as a match does, in Tight and in the rules of a day. Two games of one team are never a
+clash by their times. Two rules go by the day:
 
 - **One team in two halls** on a day is a Clash.
 - **Three halls in a day**: where one coach's games of a day are in three halls or more, each change
   of hall between two teams' games is a Clash, also where the two are Tight.
 
-Halls are compared ignoring case and spaces. A match without a venue likely has no final time
-either, so where a rule marks it, the mark is **Not final**: an overlap, Tight where the halls cannot
-be told, one team on a day, and three halls in a day where a match without a venue may be the third
-hall (then every change of hall of that day is Not final). A game takes its worst mark: Clash, then
-Tight, then Not final. A played game has no mark and takes no part.
+Halls and towns are compared ignoring case and spaces. A match or a cup without a venue likely has no
+final time either, so where a rule marks it, the mark is **Not final**, also between two cups: an
+overlap, Tight where the halls cannot be told, one team on a day, and three halls in a day where a
+game without a venue may be the third hall (then every change of hall of that day is Not final). A
+game takes its worst mark: Clash, then Tight, then Same cup, then Not final. A played game has no
+mark and takes no part.
 
 ### Group mode
 
 With two or more coaches picked, the game schedule says who of them can take which game. Like the
-clashes, it goes by the coming matches that are not cancelled, so a cup is never given a coach and
-never counts as without one. It goes by the teams of each picked coach.
+clashes, it goes by the coming matches and cups that are not cancelled, but only by those with a
+venue: a game without one is not final, so it is given no coach, never counts as without one and
+keeps no coach from another game. It goes by the teams of each picked coach.
 
 - **Shared teams** are the picked teams; with none picked, those that more than one picked coach
   has; where there is none either, all their teams. Each game of a shared team needs one coach, and
@@ -504,7 +510,7 @@ never counts as without one. It goes by the teams of each picked coach.
 - A day is **crowded** when its shared and fixed games are more than two, in more than two halls.
   On it a coach is in one hall only, else in two at most.
 - A coach is **busy** for a shared game when a fixed game of theirs clashes with it by time (Clash,
-  Tight or Not final), or when being at it too would take them to more halls that day than allowed.
+  Tight or Same cup), or when being at it too would take them to more halls that day than allowed.
   Otherwise they are **free**.
 - Shared games that clash with each other, or are on one day in different halls, are searched
   together. The search gives as many of them as it can a free coach: no two that clash, no one team
@@ -521,14 +527,15 @@ never counts as without one. It goes by the teams of each picked coach.
 - A game left over has **No coach**. A team that a picked coach has only as an own link is never
   without a coach: nobody can tell whether it has one. A visitor picks no coach, so has no group.
 
-Halls are compared as for the clashes, and a game without a venue is in no known hall.
+Halls are compared as for the clashes. Two games of one cup that overlap need two coaches, also where
+they are marked Same cup.
 
 ### Asking for a new time
 
 A coach of a game's teams, a holder of `games-handle` or an admin opens a match of the Game schedule and picks **Ask for a new
 time**: one to three suggestions, the best first, each a date with an optional window, and one
 optional comment of at most 1000 characters. It can be asked of a coming match of a team that is not
-cancelled; cups cannot be moved. Only the coaches that `teams` has count: an own link makes no one a
+cancelled; cups cannot be moved, but count in the check. Only the coaches that `teams` has count: an own link makes no one a
 coach; a holder of `games-handle` may ask for any game, an unpaired team's too. A game with a
 request that is requested or in progress takes no other (`409 {"reason": "request_open"}`). Saving keeps a **draft**, listed under **To ask for a new time**, one to each game and
 requester; saved again it takes the place of the one before. Nothing is sent. **Remove draft**, in
@@ -1132,11 +1139,11 @@ Above "Filters" stand, always in view:
   schedule, whatever their coach rows are called: in the chips, in a game's details, in the shared
   coaches of a clash and in [group mode](#group-mode); one whom a team has in two rows is named
   once. A coach who is not linked keeps the name on their coach row.
-- **Clashes** and **Same day in different halls**: a ticked box narrows the list to the coming matches
+- **Clashes** and **Same day in different halls**: a ticked box narrows the list to the coming matches and cups
   that match it, and with both ticked to those that match either. "Same day in different halls" is a
-  match on a day on which its team, or one of its coaches, has matches in two halls or more; a match
-  without a venue is in no known hall.
-- **No coach**, with two or more coaches picked: the matches that [none of them can take](#group-mode).
+  match or a cup on a day on which its team, or one of its coaches, has games in two halls or more; a
+  game without a venue is in no known hall.
+- **No coach**, with two or more coaches picked: the games that [none of them can take](#group-mode).
   It is not saved with the filter.
 - **Requests**, for the handler and for coaches: the games with a [request](#handling-requests) they
   follow. With another box ticked, the games of either.
@@ -1150,8 +1157,8 @@ On the band, above the views, two counters say how many coming games there are o
 filtered, and how many of them have a mark; the boxes do not change them, and a cancelled or played
 game is not counted. The **Clashes** button beside them opens the list with "Clashes" ticked.
 
-With two or more coaches picked, a match that none of them can take is marked **No coach**, in place
-of a clash mark, and each match that is given one says "Suggested coach" on its row, and in the day
+With two or more coaches picked, a game that none of them can take is marked **No coach**, in place
+of a clash mark, and each game that is given one says "Suggested coach" on its row, and in the day
 and the week. Two more counters say how many games are without a coach and how many days they fall
 on. A game's details say who is suggested and who is free, and for each busy coach their other game,
 with "Show that game". Of a free coach who is not given a game, the details say why, and unless
@@ -1191,7 +1198,7 @@ public.
 | `list_events` | all optional: `team` and `kind` (arrays), `from`, `to`, `season`, `origin`, `club` (a boolean) and `limit` (50 without it, from 1 to 200) | the events, the earliest first, as [the API](#reading-events) gives them, with `id` and `origin` |
 | `list_calendar_teams` | none | the team names, sorted |
 | `list_games` | all optional: `team` (an array), `from`, `to`, `season`, `status` (`scheduled` or `cancelled`) and `limit` (50 without it, from 1 to 200) | the matches and cups, the earliest first, as [the API](#reading-events) gives them, with `id`, `origin` and `season`, the name of the season the game starts in |
-| `list_game_clashes` | all optional: `teams` and `coaches` (arrays), `group` (a boolean), `from`, `to` | `games`, the coming matches that [clash](#clashes), the earliest first, each with `clash`, its worst mark, and `clashes`, each with `mark` (`clash`, `tight` or `not-final`), `coaches` and `with`, the other game in full; with `group`, also `group`, see below |
+| `list_game_clashes` | all optional: `teams` and `coaches` (arrays), `group` (a boolean), `from`, `to` | `games`, the coming matches and cups that [clash](#clashes), the earliest first, each with `clash`, its worst mark, and `clashes`, each with `mark` (`clash`, `tight`, `same-cup` or `not-final`), `coaches` and `with`, the other game in full; with `group`, also `group`, see below |
 | `list_seasons` | none | the seasons that have games, the newest first, each with `name`, `starts_on`, `ends_on` and `teams`, those with games in it |
 | `list_weekend_home_games` | optional: `weekend` (a date as `2027-02-06`: the weekend of that date, a weekday giving the coming one; without it next weekend, the one of the [weekend post](#rows-of-the-post); anything else is refused) | the home games of the weekend: `saturday`, `sunday` and `days`, only those with a game, Saturday first, each with `date` and `games`, the earliest first, each with `starts_at`, `ends_at`, `venue`, `teams`, `opponent`, `series`, `status` and `all_day`, and `host` on a game with empty `teams`; `ends_at`, `host`, `opponent` and `series` may be `null`, and times are ISO 8601 in the club's timezone. When no home venues are saved it is an error that points to the Text and venues tab, not an empty list |
 
@@ -1200,7 +1207,7 @@ that an LLM asking for what is on is not given last year's.
 
 `list_game_clashes` marks and narrows as the page does, by the same rules: `teams` and `coaches`
 narrow as the picks there, and `from` and `to` narrow which games are listed, not which games can
-clash with them. With `group`, which takes two or more coaches, `group.games` has the matches that
+clash with them. With `group`, which takes two or more coaches, `group.games` has the games that
 need one of them, as in [group mode](#group-mode), each with `suggested`, `free`, `busy` and
 `no_coach`. Coach names are only for a logged-in caller
 ([ADR 0036](../../docs/adr/0036-a-module-depends-on-another.md) §5): to one who is not, as every

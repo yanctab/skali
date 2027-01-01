@@ -197,12 +197,12 @@ fn may_ask(
     }
 }
 
-/// The matches from today on that are not cancelled.
+/// The matches and cups from today on that are not cancelled.
 pub(crate) async fn coming(ctx: &Ctx) -> Result<Vec<Listed>, sqlx::Error> {
     let filter = Filter {
         teams: Vec::new(),
         club: false,
-        kinds: Some(vec![Kind::Match]),
+        kinds: Some(vec![Kind::Match, Kind::Cup]),
         origin: None,
         status: Some(Status::Scheduled),
         from: Some(zone::today(ctx)),
