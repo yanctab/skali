@@ -252,6 +252,38 @@ fn group_gives_the_suggested_coach_and_the_games_without_one() {
 }
 
 #[test]
+fn overlapping_games_of_one_team_are_a_clash_and_need_two_coaches() {
+    run(async {
+        let (app, admin) = schedule().await;
+        for (starts, ends) in [("10:00", "11:00"), ("10:30", "11:30")] {
+            let event = json!({
+                "kind": "match", "team": "F11", "title": "A game", "venue": "North Hall",
+                "starts_at": format!("2098-08-14T{starts}"), "ends_at": format!("2098-08-14T{ends}")
+            });
+            let added = app.send(&admin, "POST", "/events", event).await;
+            assert_eq!(added.status, 201, "{}", added.body);
+        }
+        let arguments = json!({
+            "coaches": ["Kim Berg", "Bo Ek"], "group": true, "from": "2098-08-14"
+        });
+        let answer = logged_in(&app, arguments).await.unwrap();
+        let suggested: Vec<&Value> = answer["group"]["games"]
+            .as_array()
+            .expect("group")
+            .iter()
+            .map(|game| &game["suggested"])
+            .collect();
+        assert_eq!(
+            (marked(&answer), suggested),
+            (
+                vec!["F11 14: clash with F11 14, Kim Berg and Bo Ek".to_string(); 2],
+                vec![&json!("Kim Berg"), &json!("Bo Ek")]
+            )
+        );
+    });
+}
+
+#[test]
 fn group_with_fewer_than_two_coaches_is_refused_with_the_reason() {
     run(async {
         let (app, _) = schedule().await;

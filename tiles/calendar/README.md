@@ -486,8 +486,10 @@ end. Between two games that share a coach:
   changes tab: a whole number of minutes from 0 to 120, both included. With 0 no game is Tight by
   its times.
 
-A cup counts as a match does, in Tight and in the rules of a day. Two games of one team are never a
-clash by their times. Two rules go by the day:
+A cup counts as a match does, in Tight and in the rules of a day. Two games of one team whose busy
+times overlap are marked as two teams' games are, Clash or Same cup, in one hall too. Those that do
+not overlap are never a clash by their times: in two halls, the first rule of the day covers them.
+Two rules go by the day:
 
 - **One team in two halls** on a day is a Clash.
 - **Three halls in a day**: where one coach's games of a day are in three halls or more, each change
@@ -557,8 +559,8 @@ keeps no coach from another game. It goes by the teams of each picked coach.
 - A game left over has **No coach**. A team that a picked coach has only as an own link is never
   without a coach: nobody can tell whether it has one. A visitor picks no coach, so has no group.
 
-Halls are compared as for the clashes. Two games of one cup that overlap need two coaches, also where
-they are marked Same cup.
+Halls are compared as for the clashes. Two games that overlap need two coaches, also two of one team
+in one hall, and also where they are marked Same cup.
 
 ### Asking for a new time
 
