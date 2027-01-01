@@ -15,6 +15,7 @@
 # A target (a tile or a crate) runs only its tests, and no variant checks.
 # --rust and --frontend run one side's tests. The variant checks go with the
 # Rust side, so --frontend leaves them out, as does --no-variants.
+# A variant repo runs the tests of its own crates and frontend packages only.
 # --smoke runs only the browser smoke test (skali only), and goes alone.
 #
 # A tile's page tests are the test files in frontend/ui/src that import from
@@ -72,14 +73,19 @@ cargo_scope=(--workspace)
 # run by skali's CI, so a variant repo runs only those of its own crates.
 if [[ "$REPO_DIR" != "$SKALI_DIR" ]]; then
     cargo_scope=()
-    for folder in $(test_targets); do
-        for manifest in "$REPO_DIR/tiles/$folder/backend/Cargo.toml" "$REPO_DIR/backend/crates/$folder/Cargo.toml"; do
-            [[ -f "$manifest" ]] || continue
-            cargo_scope+=(-p "$(sed -n 's/^name[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$manifest" | head -n 1)")
-        done
+    for crate in $(own_crates); do
+        cargo_scope+=(-p "$crate")
     done
 fi
 frontend_scope=(--dir "$REPO_DIR" --recursive)
+# The same for the frontend: the workspace has skali's packages too
+# (workspace.sh), so a variant repo names its own, and with none runs no tests
+if [[ "$REPO_DIR" != "$SKALI_DIR" ]]; then
+    while IFS= read -r folder; do
+        [[ ! -f "$folder/package.json" ]] || frontend_scope+=(--filter "./${folder#"$REPO_DIR"/}")
+    done < <(frontend_folders)
+    [[ " ${frontend_scope[*]} " == *" --filter "* ]] || frontend_scope=()
+fi
 page_tests=()
 untested_pages="" # the tile whose pages were asked for and have no tests
 if [[ -n "$target" ]]; then
@@ -104,6 +110,7 @@ if [[ -n "$target" ]]; then
         run_frontend=false
     fi
 fi
+((${#frontend_scope[@]})) || run_frontend=false
 
 # In skali the demo has every tile, so that none escapes the variant checks
 # (ADR 0025). First, because it takes no time and needs no database.
