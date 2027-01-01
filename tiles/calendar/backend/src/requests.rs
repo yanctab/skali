@@ -304,7 +304,8 @@ pub(crate) async fn open(ctx: &Ctx, game: &Listed, coming: &[Listed]) -> Result<
         .collect();
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM calendar.request
-         WHERE event_id = ANY($1) AND state IN ('requested', 'in_progress'))",
+         WHERE event_id = ANY($1) AND state IN ('requested', 'in_progress')
+           AND closed_at IS NULL)",
     )
     .bind(entries)
     .fetch_one(ctx.db())
@@ -415,6 +416,11 @@ pub(crate) struct Stored {
     pub(crate) offer: Option<Suggestion>,
     /// The handler's last answer has gone to the coaches.
     pub(crate) coaches_sent: bool,
+    /// A sync has moved or removed its game, and the handler has not said
+    /// that they have seen it.
+    pub(crate) to_review: bool,
+    /// Send to coaches has told them of that.
+    pub(crate) review_sent: bool,
 }
 
 fn stored(ctx: &Ctx, row: PgRow) -> Result<Stored, sqlx::Error> {
@@ -450,6 +456,8 @@ fn stored(ctx: &Ctx, row: PgRow) -> Result<Stored, sqlx::Error> {
         suggestions: Vec::new(),
         answer: row.try_get("answer")?,
         coaches_sent: row.try_get("coaches_sent")?,
+        to_review: row.try_get("to_review")?,
+        review_sent: row.try_get("review_sent")?,
         offer: match row.try_get("offer_day")? {
             Some(date) => Some(Suggestion {
                 date,
@@ -471,6 +479,7 @@ pub(crate) async fn requests(
     let rows = sqlx::query(
         "SELECT * FROM calendar.request
          WHERE state = ANY($1) AND ($2::bigint IS NULL OR requester = $2)
+           AND closed_at IS NULL
          ORDER BY starts_at, id",
     )
     .bind(states)
@@ -504,10 +513,17 @@ pub(crate) async fn requests(
 
 /// The requests that are sent, which count in others' checks. After the
 /// handler's new suggestion only that one counts, since the requester's times
-/// were declined. Of the accepted requests of a game the last asked holds.
+/// were declined. Of the accepted requests of a game the last asked holds. One
+/// whose game a sync removed counts for nothing, also while it is open.
 pub(crate) async fn sent(ctx: &Ctx) -> Result<Vec<Sent>, sqlx::Error> {
     let timezone = zone::of(ctx);
-    let requests = requests(ctx, &["requested", "in_progress", "accepted"], None).await?;
+    let mut requests = requests(ctx, &["requested", "in_progress", "accepted"], None).await?;
+    let games: Vec<i64> = requests.iter().map(|one| one.game.id).collect();
+    let existing: Vec<i64> = sqlx::query_scalar("SELECT id FROM calendar.event WHERE id = ANY($1)")
+        .bind(&games)
+        .fetch_all(ctx.db())
+        .await?;
+    requests.retain(|one| existing.contains(&one.game.id));
     let mut held = HashMap::new();
     for request in requests.iter().filter(|one| one.agreed_at.is_some()) {
         let last = held.entry(request.game.id).or_insert(request.id);

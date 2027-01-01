@@ -736,4 +736,27 @@ export const en = {
   coachesMailFailed: "Nothing was sent. Check that mail is set up, and try again.",
   coachesUnchanged: "Nothing was sent: a ticked game has changed. Look at the list and send again.",
   coachesSendFailed: "Send to coaches failed. Reload the page to see what was sent.",
+  // To review and removed games, of the handler
+  toReview: "To review",
+  removedGames: "Removed games",
+  toReviewHint: "The calendar moved or removed these games. Close each request, or keep it open.",
+  removedHint: "Games with a request that the calendar no longer has.",
+  nothingToReview: "Nothing to review.",
+  noRemovedGames: "No removed game has a request.",
+  movedTo: (day: string, time: string) => `Moved to ${day} ${time}.`,
+  movedAsAgreed: (day: string, time: string) => `Moved to ${day} ${time}, the agreed time.`,
+  movedNotAsAgreed: (day: string, time: string) => `Moved to ${day} ${time}, not the agreed time.`,
+  removedFromCalendar: "Removed from the calendar.",
+  removedSuffix: "removed from the calendar",
+  tickToClose: "Tick to close",
+  closeOne: "Close",
+  keepOpen: "Keep open",
+  closeTicked: "Close all ticked",
+  closeRequest: "Close request",
+  askClose: (title: string, day: string) =>
+    `Close the request for ${title} on ${day}? It is no longer shown to anyone.`,
+  closeFailed: "That did not work. Look at the list and try again.",
+  askCloseTicked: (count: number) =>
+    `Close the requests for ${count} games? They are no longer shown to anyone.`,
+  closeTheRequests: "Close requests",
 };

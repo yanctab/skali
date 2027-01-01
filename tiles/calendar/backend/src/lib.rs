@@ -29,6 +29,7 @@ mod repo;
 mod request_mail;
 mod request_send;
 mod requests;
+mod review;
 mod saved;
 mod season;
 mod source;
@@ -220,6 +221,12 @@ pub fn module() -> Module {
                 "/games/requests/send-to-coaches",
                 "games.handle",
                 coach_send::send,
+            ),
+            Route::post("/games/requests/close", "games.handle", review::close),
+            Route::post(
+                "/games/requests/{id}/keep-open",
+                "games.handle",
+                review::keep_open,
             ),
             Route::post(
                 "/games/requests/{id}/state",

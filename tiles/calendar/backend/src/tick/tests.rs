@@ -1162,3 +1162,108 @@ fn a_press_and_a_tick_send_the_weekend_once_whichever_comes_first() {
         );
     });
 }
+
+/// A request of the admin's for a new time of a match on 10 August 2098 at 10,
+/// sent, and its id.
+async fn asked_for(app: &TestApp) -> i64 {
+    let admin = app.admin().await;
+    app.grant_to_user("games-handle", ADMIN).await;
+    let event = json!({
+        "kind": "match", "team": "F11", "title": "A game", "venue": "North Hall",
+        "starts_at": "2098-08-10T10:00", "ends_at": "2098-08-10T10:50"
+    });
+    app.send(&admin, "POST", "/events", event).await;
+    let responsible = json!({ "responsible": app.user_id(ADMIN).await, "margin": 30 });
+    app.send(&admin, "PUT", "/admin/game-changes", responsible)
+        .await;
+    let game: i64 = sqlx::query_scalar("SELECT id FROM calendar.event")
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+    let path = format!("/games/requests/drafts/{game}");
+    let draft = json!({ "suggestions": [{ "date": "2098-09-01" }] });
+    app.send(&admin, "PUT", &path, draft).await;
+    let sent = app
+        .send(&admin, "POST", "/games/requests/send", json!({}))
+        .await;
+    assert_eq!(sent.body["requests"], 1, "{}", sent.body);
+    sqlx::query_scalar("SELECT id FROM calendar.request")
+        .fetch_one(app.db())
+        .await
+        .unwrap()
+}
+
+/// Runs the tick at `now`.
+async fn close_tick(app: &TestApp, now: &str) {
+    let ctx = app.system_context().await;
+    let feed = |_: &SourceRecord| async { Ok(Vec::new()) };
+    run_due(&ctx, now.parse().unwrap(), feed).await.unwrap();
+}
+
+/// How many sent requests the admin sees.
+async fn open_requests(app: &TestApp) -> usize {
+    let admin = app.admin().await;
+    let sent = app.get(&admin, "/games/requests/sent").await;
+    sent.body["requests"].as_array().expect("requests").len()
+}
+
+/// How many requests are stored, open and closed.
+async fn stored_requests(app: &TestApp) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM calendar.request")
+        .fetch_one(app.db())
+        .await
+        .unwrap()
+}
+
+#[test]
+fn the_tick_closes_a_request_the_day_after_its_game_in_the_clubs_timezone() {
+    run(async {
+        let app = crate::test_support::app().await;
+        asked_for(&app).await;
+
+        // 23:00 on the day of the game, and 01:00 the day after
+        close_tick(&app, "2098-08-10T21:00:00Z").await;
+        let on_the_day = open_requests(&app).await;
+        close_tick(&app, "2098-08-10T23:00:00Z").await;
+
+        assert_eq!((on_the_day, open_requests(&app).await), (1, 0));
+    });
+}
+
+#[test]
+fn an_accepted_request_stays_open_until_the_agreed_time_has_passed() {
+    run(async {
+        let app = crate::test_support::app().await;
+        let id = asked_for(&app).await;
+        // As for an imported game, which the feed has not moved yet
+        sqlx::query(
+            "UPDATE calendar.request SET state = 'accepted', agreed_at = '2098-08-24T16:00Z'
+             WHERE id = $1",
+        )
+        .bind(id)
+        .execute(app.db())
+        .await
+        .unwrap();
+
+        close_tick(&app, "2098-08-12T03:00:00Z").await;
+        let before = open_requests(&app).await;
+        close_tick(&app, "2098-08-25T03:00:00Z").await;
+
+        assert_eq!((before, open_requests(&app).await), (1, 0));
+    });
+}
+
+#[test]
+fn the_tick_deletes_requests_closed_more_than_12_months_ago() {
+    run(async {
+        let app = crate::test_support::app().await;
+        asked_for(&app).await;
+        close_tick(&app, "2098-08-11T03:00:00Z").await;
+
+        close_tick(&app, "2099-08-11T02:00:00Z").await;
+        let within = stored_requests(&app).await;
+        close_tick(&app, "2099-08-12T03:00:00Z").await;
+
+        assert_eq!((within, stored_requests(&app).await), (1, 0));
+    });
+}

@@ -750,4 +750,30 @@ export const sv: typeof en = {
     "Inget skickades: en förkryssad match har ändrats. Titta på listan och skicka igen.",
   coachesSendFailed:
     "Det gick inte att skicka till tränarna. Ladda om sidan för att se vad som skickades.",
+  // To review and removed games, of the handler
+  toReview: "Att granska",
+  removedGames: "Borttagna matcher",
+  toReviewHint:
+    "Kalendern har flyttat eller tagit bort de här matcherna. Stäng varje begäran eller behåll den öppen.",
+  removedHint: "Matcher med en begäran som inte längre finns i kalendern.",
+  nothingToReview: "Inget att granska.",
+  noRemovedGames: "Ingen borttagen match har en begäran.",
+  movedTo: (day: string, time: string) => `Flyttad till ${day} ${time}.`,
+  movedAsAgreed: (day: string, time: string) =>
+    `Flyttad till ${day} ${time}, den överenskomna tiden.`,
+  movedNotAsAgreed: (day: string, time: string) =>
+    `Flyttad till ${day} ${time}, inte den överenskomna tiden.`,
+  removedFromCalendar: "Borttagen ur kalendern.",
+  removedSuffix: "borttagen ur kalendern",
+  tickToClose: "Kryssa för att stänga",
+  closeOne: "Stäng",
+  keepOpen: "Behåll öppen",
+  closeTicked: "Stäng alla förkryssade",
+  closeRequest: "Stäng begäran",
+  askClose: (title: string, day: string) =>
+    `Stäng begäran för ${title} ${day}? Den visas sedan inte för någon.`,
+  closeFailed: "Det gick inte. Titta på listan och försök igen.",
+  askCloseTicked: (count: number) =>
+    `Stäng begärandena för ${count} matcher? De visas sedan inte för någon.`,
+  closeTheRequests: "Stäng begärandena",
 };

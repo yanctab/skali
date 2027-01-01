@@ -27,7 +27,7 @@ interface CoachesPicksProps {
   onTick: (id: number) => void;
 }
 
-/** A tick for each game that is answered since it was last sent to the coaches. */
+/** A tick for each game with something to tell since it was last sent to the coaches. */
 export function CoachesPicks({ requests, ticked, onTick }: CoachesPicksProps) {
   return (
     <ul className="flex flex-col divide-y divide-border">
@@ -41,7 +41,14 @@ export function CoachesPicks({ requests, ticked, onTick }: CoachesPicksProps) {
               <Checkbox
                 checked={ticked.has(id)}
                 onChange={() => onTick(id)}
-                label={`${game.team}: ${gameTitle(game)}, ${when} ${clock(game.starts_at)}`}
+                label={
+                  <>
+                    <span className={request.removed ? "text-muted line-through" : ""}>
+                      {`${game.team}: ${gameTitle(game)}, ${when} ${clock(game.starts_at)}`}
+                    </span>
+                    {request.removed && `, ${calendarTexts.removedSuffix}`}
+                  </>
+                }
               />
               <RequestMark {...requestMarks([request])[game.id]!} />
             </li>

@@ -12,6 +12,7 @@ use crate::aside::Aside;
 use crate::check::{Colour, Filling, Verdict};
 use crate::clashes::{self, Mark};
 use crate::events::Listed;
+use crate::handling::Review;
 use crate::post::names;
 use crate::requests::Suggestion;
 
@@ -61,6 +62,12 @@ struct Texts {
     agreed: &'static str,
     new_suggestion: &'static str,
     answers_link: &'static str,
+    requested: &'static str,
+    was: &'static str,
+    moved: &'static str,
+    moved_as_agreed: &'static str,
+    moved_not_as_agreed: &'static str,
+    gone: &'static str,
 }
 
 const ENGLISH: Texts = Texts {
@@ -98,6 +105,12 @@ const ENGLISH: Texts = Texts {
     agreed: "Agreed time",
     new_suggestion: "New suggestion",
     answers_link: "The requests are in the Game schedule:",
+    requested: "Requested",
+    was: "Was",
+    moved: "The game has moved.",
+    moved_as_agreed: "The game has moved to the agreed time.",
+    moved_not_as_agreed: "The game has moved, but not to the agreed time.",
+    gone: "The game is no longer in the calendar.",
 };
 
 const SWEDISH: Texts = Texts {
@@ -137,6 +150,12 @@ const SWEDISH: Texts = Texts {
     agreed: "Överenskommen tid",
     new_suggestion: "Nytt förslag",
     answers_link: "Begärandena finns i matchschemat:",
+    requested: "Begärd",
+    was: "Tidigare",
+    moved: "Matchen är flyttad.",
+    moved_as_agreed: "Matchen är flyttad till den överenskomna tiden.",
+    moved_not_as_agreed: "Matchen är flyttad, men inte till den överenskomna tiden.",
+    gone: "Matchen finns inte längre i kalendern.",
 };
 
 /// What a mail is written with.
@@ -229,6 +248,11 @@ impl Writer {
     fn answered(&self, of: &Answered) -> Vec<String> {
         let game = of.game;
         let mut lines = match of.agreed_at {
+            // A removed game is at no time now, and moves to none
+            _ if of.review == Some(Review::Gone) => vec![
+                self.named(game),
+                self.at(self.texts.was, game.starts_at, game),
+            ],
             Some(agreed) => {
                 let mut lines = vec![self.named(game)];
                 if agreed != game.starts_at {
@@ -239,6 +263,17 @@ impl Writer {
             }
             None => Vec::from(self.played(game)),
         };
+        if let Some(review) = of.review {
+            let said = match (review, of.agreed_at) {
+                (Review::Gone, _) => self.texts.gone,
+                (Review::Moved, None) => self.texts.moved,
+                (Review::Moved, Some(agreed)) if agreed == game.starts_at => {
+                    self.texts.moved_as_agreed
+                }
+                (Review::Moved, Some(_)) => self.texts.moved_not_as_agreed,
+            };
+            lines.push(said.to_string());
+        }
         if let Some(offer) = &of.offer {
             let offer = self.suggestion(offer);
             lines.push(format!("{}: {offer}", self.texts.new_suggestion));
@@ -294,6 +329,7 @@ impl Writer {
 /// What is answered about one game.
 pub struct Answered<'a> {
     pub game: &'a Listed,
+    pub review: Option<Review>,
     pub state: &'a str,
     pub agreed_at: Option<DateTime<Tz>>,
     pub offer: Option<Suggestion>,
@@ -310,6 +346,8 @@ pub fn answers(ctx: &Ctx, games: &[&Answered]) -> (String, String) {
     };
     let texts = writer.texts;
     let groups = [
+        // Without an answer it is sent only when its game has changed
+        ("requested", texts.requested),
         ("accepted", texts.accepted),
         ("in_progress", texts.in_progress),
         ("declined", texts.declined),

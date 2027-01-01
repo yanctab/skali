@@ -32,6 +32,7 @@ import { FilterUnsaved } from "./FilterUnsaved";
 import { GamesWithoutCoach } from "./Group";
 import { OwnLinks } from "./OwnLinks";
 import { RequestsOfGame } from "./RequestFacts";
+import { noReview, ReviewList } from "./ReviewList";
 import { ToAsk } from "./SendRequest";
 import {
   clashesList,
@@ -275,6 +276,9 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   const requests = useRequests(client, moduleId, preset.clashes === true, changed);
   // The sent requests, which a visitor sees the accepted ones of
   const { sent, unread } = useSent(client, moduleId, preset.clashes === true, changed);
+  // The handler's boxes, which are not saved
+  const [review, setReview] = useState(noReview);
+  const reviewing = sent?.handles === true && (review.toReview || review.removed);
 
   // A manual game is moved as it is accepted: the open details follow it
   useEffect(() => {
@@ -467,6 +471,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   /** Back to how the page opens the first time, but for the own links. */
   function reset() {
     setPicked(null);
+    setReview(noReview);
     const left = afterReset(filter, preset.view);
     setFilter(left.filter);
     setView(preset.view);
@@ -858,6 +863,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
                     sent?.handles ||
                     sent?.requests.some(({ details }) => details)
                   }
+                  review={sent?.handles ? review : undefined}
+                  onReview={setReview}
                   onChange={change}
                 />
                 <OwnLinks
@@ -914,38 +921,52 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
               {calendarTexts.askDelete(deleting.title, dayName(day(deleting.starts_at)))}
             </ConfirmDialog>
           )}
-          {waiting && <p>{calendarTexts.pickTeamAbove}</p>}
-          {view === "list" && listed && events.length === 0 && (
-            <p>{emptyText(preset.noun, listed.filter, preset)}</p>
+          {/* While a box of the handler's is ticked, its list stands in place of the games */}
+          {reviewing ? (
+            <ReviewList
+              client={client}
+              moduleId={moduleId}
+              requests={sent.requests}
+              show={review}
+              onChanged={() => setChanged((count) => count + 1)}
+              onOpen={openDetails}
+            />
+          ) : (
+            <>
+              {waiting && <p>{calendarTexts.pickTeamAbove}</p>}
+              {view === "list" && listed && events.length === 0 && (
+                <p>{emptyText(preset.noun, listed.filter, preset)}</p>
+              )}
+              {/* The club events are still listed, under it */}
+              {teamHasNothing && <p>{nothingPlanned(shownFilter.teams.length)}</p>}
+              <CalendarViews
+                view={view}
+                onView={changeView}
+                changes={editor ? changes : undefined}
+                onOpen={openDetails}
+                date={date}
+                onDate={setPicked}
+                noun={preset.noun}
+                timezone={timezone}
+                events={shown && withMoved(shown, outlines, { teams: teamsShown, ...days })}
+                requests={sent ? requestMarks(sent.requests) : undefined}
+                colours={colours}
+                marks={clashes ? clashMarks(clashes) : undefined}
+                notes={clashes ? suggestions(clashes) : undefined}
+                emptyWeek={emptyWeekText(preset.noun, filter, preset)}
+                paging={
+                  listed
+                    ? {
+                        earlier: listed.earlier,
+                        more: listed.more,
+                        onEarlier: () => load(true),
+                        onMore: () => load(false),
+                      }
+                    : undefined
+                }
+              />
+            </>
           )}
-          {/* The club events are still listed, under it */}
-          {teamHasNothing && <p>{nothingPlanned(shownFilter.teams.length)}</p>}
-          <CalendarViews
-            view={view}
-            onView={changeView}
-            changes={editor ? changes : undefined}
-            onOpen={openDetails}
-            date={date}
-            onDate={setPicked}
-            noun={preset.noun}
-            timezone={timezone}
-            events={shown && withMoved(shown, outlines, { teams: teamsShown, ...days })}
-            requests={sent ? requestMarks(sent.requests) : undefined}
-            colours={colours}
-            marks={clashes ? clashMarks(clashes) : undefined}
-            notes={clashes ? suggestions(clashes) : undefined}
-            emptyWeek={emptyWeekText(preset.noun, filter, preset)}
-            paging={
-              listed
-                ? {
-                    earlier: listed.earlier,
-                    more: listed.more,
-                    onEarlier: () => load(true),
-                    onMore: () => load(false),
-                  }
-                : undefined
-            }
-          />
         </div>
       </EventDetails>
       {/* Outside the calendar, so that its buttons are not what opened the pane */}

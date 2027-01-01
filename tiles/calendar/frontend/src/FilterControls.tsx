@@ -2,6 +2,7 @@ import { Checkbox, CoachChips, FormField, Hint, MultiSelect, Select, Switch } fr
 import type { ReactNode } from "react";
 import { isGroup, type Coach, type Filter, type Kind, type Season } from "./query";
 import { kindName, kinds as everyKind, type TeamColours } from "./schedule";
+import type { Reviewing } from "./ReviewList";
 import { calendarTexts } from "./texts";
 
 interface FilterControlsProps {
@@ -89,12 +90,15 @@ interface SchedulePicksProps {
   coaches: Coach[];
   /** Set for those who follow requests: the handler and coaches. */
   showRequests?: boolean;
+  /** The handler's boxes; none to others. */
+  review?: Reviewing;
+  onReview?: (review: Reviewing) => void;
   onChange: (filter: Filter) => void;
 }
 
 /** Whose games the game schedule checks and which it lists, always in view. */
 export function SchedulePicks(props: SchedulePicksProps) {
-  const { filter, coaches, showRequests, onChange } = props;
+  const { filter, coaches, showRequests, review, onReview, onChange } = props;
   const change = (part: Partial<Filter>) => onChange({ ...filter, ...part });
   return (
     <div className="flex flex-col gap-3">
@@ -123,6 +127,20 @@ export function SchedulePicks(props: SchedulePicksProps) {
             checked={filter.requests ?? false}
             onChange={(event) => change({ requests: event.target.checked })}
           />
+        )}
+        {review && (
+          <>
+            <Checkbox
+              label={calendarTexts.toReview}
+              checked={review.toReview}
+              onChange={(event) => onReview?.({ ...review, toReview: event.target.checked })}
+            />
+            <Checkbox
+              label={calendarTexts.removedGames}
+              checked={review.removed}
+              onChange={(event) => onReview?.({ ...review, removed: event.target.checked })}
+            />
+          </>
         )}
         {isGroup(filter) && (
           <Checkbox

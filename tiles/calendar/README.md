@@ -146,7 +146,7 @@ Schema `calendar`:
 | `post_mail_recipient` | `id`, `address` (unique ignoring case), `created_at`; at most 50. Plain addresses, not skali users: deleting an account does not touch the list |
 | `post_mail_held` | those told when the weekly mail is held: `id`, `address` (unique ignoring case), `created_at`; at most 50, with the rules of `post_mail_recipient` |
 | `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend; no new row is false: such rows are of sends to one address by an earlier version), `result` (see [the weekly mail](#the-weekly-mail); empty while under way or when interrupted), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `sent_by` (the id of the user who sent it to everyone by hand; empty for the weekly mail), `held_game`, `held_game_at` and `held_side` (of a held weekend whose name is too wide: the game's teams, when it starts in local time, which the page names it by in the language in force, and the side; `reason` then holds the picture's [`picture_refused`](#post-picture)), `held_told` (whether the telling mail went out), `at` |
-| `request` | `id`, `state` (`draft`, `requested`, `in_progress`, `accepted` or `declined`), `requester` (the user's id), `event_id`, a copy of the game as it was asked for (`uid`, `origin`, `team`, `title`, `home`, `away`, `series`, `starts_at`, `ends_at`, `gathers_at`, `all_day`, `venue`), `agreed_at` (of an accepted one), `comment`, `answer` (the handler's comment), `offer_day`, `offer_earliest`, `offer_latest` (the handler's new suggestion), `coaches_sent` (the handler's last answer is [sent to the coaches](#send-to-coaches)), `created_at` |
+| `request` | `id`, `state` (`draft`, `requested`, `in_progress`, `accepted` or `declined`), `requester` (the user's id), `event_id`, a copy of the game as it was asked for (`uid`, `origin`, `team`, `title`, `home`, `away`, `series`, `starts_at`, `ends_at`, `gathers_at`, `all_day`, `venue`), `agreed_at` (of an accepted one), `comment`, `answer` (the handler's comment), `offer_day`, `offer_earliest`, `offer_latest` (the handler's new suggestion), `coaches_sent` (the handler's last answer is [sent to the coaches](#send-to-coaches)), `to_review` (marked by a sync, see [To review](#to-review-and-removed-games)), `review_sent` (that is sent to the coaches), `closed_at` (of a [closed](#closed-requests) one), `created_at` |
 | `request_told` | who has got the handler's last answer to a request: `request_id`, `user_id` |
 | `request_suggestion` | the suggestions of a request: `request_id`, `position`, `day`, `earliest`, `latest` |
 | `game_changes` | at most one row (`id` is 1): `responsible` (the id of the user the requests are mailed to, or empty) and `margin` (the minutes of [tight](#clashes): a whole number from 0 to 120, both included, where 0 means that no game is Tight by its times; 30 until set. One stored above 120, from when the range was 0 to 240, is read and used as 120) |
@@ -652,19 +652,54 @@ The requester can **take back** their own request while it is requested or in pr
 question. It is deleted, and the responsible user gets one mail about it. It is taken back also
 where no mail can be sent, and the page then says so.
 
+#### To review and removed games
+
+A [sync](#sync) marks each open request (requested, in progress, accepted or declined) whose game
+it moves (the same `uid`, a new start) or removes (the `uid` is no longer in the feed) **To
+review**. It closes nothing, and marks nothing for a game without a request. A change of hall alone,
+and an edit or a deletion by hand, mark nothing.
+
+The handler has two boxes on the Game schedule, which are not saved. While one is ticked, its
+requests are listed in place of the games, whatever the other filters say:
+
+- **To review**: each marked request, saying the new time and whether it is the agreed one, or that
+  the game is removed.
+- **Removed games**: each request whose game the calendar no longer has, struck through, as the
+  request kept the game.
+
+A request whose game is removed counts in no check of another request, also while it is open.
+
+A request to review has a tick, **Keep open**, which takes the mark off until the game moves again,
+and **Close**. **Close all ticked** closes the ticked ones. A removed game that is kept open has
+**Close** only.
+Both **Close** and **Close all ticked** ask first, as **Close request** in the game's details does,
+and Cancel closes nothing.
+
+#### Closed requests
+
+A closed request is shown to nobody, counts in no check and is not in the way of a new one. The
+handler closes one from the lists above, or with **Close request** in the game's details, after a
+question. The [tick](#scheduled-syncs) closes a request the day after its game has been played, in
+the club's timezone: by the agreed time where that is later, and of a removed game by the time the
+request has. It deletes requests closed more than 12 months ago.
+
 | Route | Permission | Answers |
 |---|---|---|
-| `GET /games/requests/sent` | `calendar.games.read` | `200 {"requests", "handles"}`: each `{"id", "game", "games", "state", "agreed_at", "to_send", "details"}`, `to_send` being `true`, and only there, for the handler of a request that is [to send to the coaches](#send-to-coaches), `games` being the ids of the game's entries; `details`, with `{"mine", "requester", "suggestions", "comment", "answer", "offer"}`, only for who follows it. `handles` is whether the caller answers requests |
+| `GET /games/requests/sent` | `calendar.games.read` | `200 {"requests", "handles"}`: each `{"id", "game", "games", "state", "agreed_at", "removed", "to_send", "review", "details"}`, `removed` being `true`, and only there, when the calendar no longer has the game (such a request is given only to who follows it), `to_send` being `true`, and only there, for the handler of a request that is [to send to the coaches](#send-to-coaches), `review` being `"moved"` or `"gone"`, and only there, for the handler of a request [to review](#to-review-and-removed-games), `games` being the ids of the game's entries; `details`, with `{"mine", "requester", "suggestions", "comment", "answer", "offer"}`, only for who follows it. `handles` is whether the caller answers requests |
 | `POST /games/requests/{id}/state` with `{"state", "comment"}` | `calendar.games.handle` | `204`. `state` is `in_progress`, `accepted` with `starts_at` as `2027-08-16T18:00`, or `declined` with an optional `suggestion`. `404 {"reason": "request_unknown"}`, `409 {"reason": "request_closed"}`, `400` with `time_invalid`, `date_past`, `window_invalid`, `comment_too_long` or `suggestions_invalid` |
 | `POST /games/requests/{id}/check` with `{"starts_at"}` | `calendar.games.handle` | `200 {"verdict"}`, as of a suggestion |
 | `POST /games/requests/send-to-coaches` with `{"requests"}`, their ids | `calendar.games.handle` | `200 {"mailed", "without_mail"}`: how many got mail, and who got none, each `{"name", "why"}` with `why` `no_user`, `no_address` or `failed`. `409 {"reason": "request_unchanged"}` when a request is not one to send, and `502 {"reason": "mail_failed"}` when no mail could be sent at all |
+| `POST /games/requests/close` with `{"requests"}`, their ids | `calendar.games.handle` | `204`; `404 {"reason": "request_unknown"}` when none of them is an open request |
+| `POST /games/requests/{id}/keep-open` with `{}` | `calendar.games.handle` | `204`; `404 {"reason": "request_unknown"}` when it is not to review |
 | `POST /games/requests/{id}/take-back` with `{}` | `calendar.games.reschedule` | `200 {"mailed"}`; `404 {"reason": "request_unknown"}` for another user's, `409 {"reason": "request_closed"}` for an accepted or declined one |
 
 #### Send to coaches
 
 Under the drafts on the Game schedule, the handler gets **Send to coaches**: a tick for each request
-that is In progress, Accepted or Declined and answered since it was last sent. A change to the game
-in the calendar alone does not make it one to send. Once its game is played, a request is no longer
+that is In progress, Accepted or Declined and answered since it was last sent, and for each
+[to review](#to-review-and-removed-games) that is not sent since its game moved or was removed,
+also a Requested one. The mail then says so. Another change to the game in the calendar does not
+make it one to send. Once its game is played, a request is no longer
 one to send, also when it was never sent. Each person gets one mail with all their ticked
 games, grouped by state, each with the handler's comment and any new suggestion: the coaches of the
 teams of the games (own links do not count) who have a user with an address, and the requester. The
@@ -678,8 +713,9 @@ have not got it. A coach without a user or an address does not keep it.
 The audit log has `calendar.request.sent_to_coaches`, with the request ids, the ids of the users
 mailed, their number and the number who got none.
 
-The audit log has `calendar.request.state_set`, with the request's id and state, and
-`calendar.request.taken_back`, with its id. No comment is logged.
+The audit log has `calendar.request.state_set`, with the request's id and state,
+`calendar.request.closed`, with the ids, `calendar.request.kept_open`, with the id, and
+`calendar.request.taken_back`, with its id. What the tick closes is not logged. No comment is logged.
 
 ### Saved filters
 
