@@ -43,6 +43,19 @@ export interface Clash {
   mark: ClashKind;
   /** The coaches the two games share; none for a visitor. */
   coaches: string[];
+  /** Set for a coach of one of the two teams, of a Clash or a Tight. */
+  may_set_aside?: boolean;
+}
+
+/** A pair of games that would clash, had it not been set aside. */
+export interface SetAside {
+  games: [CalendarEvent, CalendarEvent];
+  mark: ClashKind;
+  /** Who set it aside; not told to a visitor. */
+  by?: string;
+  at: string;
+  /** Set for who set it aside and for an admin of the calendar. */
+  may_undo?: boolean;
 }
 
 /** A coming game that clashes, with the worst of its clashes as its mark. */
@@ -61,6 +74,8 @@ export interface Clashes {
   count: { games: number; clashing: number };
   /** Where two or more coaches are picked. */
   group?: Group;
+  /** The earliest first. */
+  set_aside?: SetAside[];
 }
 
 /** Why a free coach is not given a game beside those that they are given. */

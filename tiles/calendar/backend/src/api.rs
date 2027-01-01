@@ -13,9 +13,10 @@ use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::json;
-use skali_module_api::{sqlx, Ctx, UserId};
+use skali_module_api::{sqlx, Ctx, DisplayNames, UserId};
 
-use crate::clashes::{self, Marked, Person};
+use crate::aside::{self, Aside, SetBy};
+use crate::clashes::{self, Mark, Marked, Person};
 use crate::events::{Filter, Listed, Page};
 use crate::game_changes;
 use crate::source::{Invalid, Kind, Skipped, Source, SourceRecord, Status};
@@ -413,14 +414,25 @@ async fn ticked(
     let margin = game_changes::settings(ctx.db()).await?.margin;
     let now = Utc::now();
     let mut ids = HashSet::new();
+    let aside = Aside::load(ctx.db()).await?;
     if clashing {
-        ids.extend(clashes::marks(&events, teams, checked, now, margin).into_keys());
+        let mut marked = clashes::marks(&events, teams, checked, now, margin);
+        aside.take_from(&mut marked);
+        ids.extend(marked.into_keys());
     }
     if apart {
         ids.extend(clashes::other_halls(&events, teams, checked, now));
     }
     if let Some(picked) = picked.filter(|_| without) {
-        let games = group::group(&events, teams, &picked.coaches, &picked.named, now, margin);
+        let games = group::group(
+            &events,
+            teams,
+            &picked.coaches,
+            &picked.named,
+            now,
+            margin,
+            &aside,
+        );
         let without = games.into_iter().filter(|game| game.no_coach);
         ids.extend(without.map(|game| game.game.id));
     }
@@ -428,7 +440,7 @@ async fn ticked(
 }
 
 /// The games from today on that are not cancelled: what the clash rules read.
-async fn coming(ctx: &Ctx) -> Result<Vec<Listed>, sqlx::Error> {
+pub(crate) async fn coming(ctx: &Ctx) -> Result<Vec<Listed>, sqlx::Error> {
     let filter = Filter {
         teams: Vec::new(),
         club: false,
@@ -504,6 +516,25 @@ pub struct Clashes {
     /// Where two or more coaches are picked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<group::Group>,
+    /// The pairs that would clash, were they not set aside; the earliest
+    /// first.
+    pub set_aside: Vec<SetAside>,
+}
+
+/// A pair of games that is set aside.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct SetAside {
+    pub games: [Listed; 2],
+    /// The mark that the pair would have.
+    pub mark: Mark,
+    /// Who set it aside; not told to a visitor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    pub at: DateTime<Tz>,
+    /// Whether the reader may undo it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub may_undo: bool,
 }
 
 /// What the clash rules find of what is asked for, with the coach names that
@@ -513,6 +544,8 @@ pub struct Found {
     pub events: Vec<Listed>,
     /// Which of them clash, by their id.
     pub marked: BTreeMap<i64, Marked>,
+    /// The clashing pairs that are set aside, and so not among them.
+    pub set_aside: Vec<(i64, i64, Mark, SetBy)>,
     /// The coming games that what is asked for lists, the boxes aside.
     pub listed: Vec<Listed>,
     /// Where two or more coaches are picked.
@@ -542,7 +575,9 @@ pub async fn found(ctx: &Ctx, asked: Asked) -> Result<Found, ReadError> {
         .map_err(failed)?
         .margin;
     let now = Utc::now();
-    let marked = clashes::marks(&events, &seen.teams, checked, now, margin);
+    let aside = Aside::load(ctx.db()).await.map_err(failed)?;
+    let mut marked = clashes::marks(&events, &seen.teams, checked, now, margin);
+    let set_aside = aside.take_from(&mut marked);
     let listed = events::list(ctx, &filter).await.map_err(failed)?.events;
     let listed: Vec<_> = listed
         .into_iter()
@@ -559,12 +594,14 @@ pub async fn found(ctx: &Ctx, asked: Asked) -> Result<Found, ReadError> {
                 &picked.named,
                 now,
                 margin,
+                &aside,
             );
             group::among(games, &listed)
         });
     Ok(Found {
         events,
         marked,
+        set_aside,
         listed,
         group,
         seen,
@@ -578,6 +615,7 @@ pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
     let Found {
         events,
         mut marked,
+        set_aside,
         listed,
         group,
         seen,
@@ -589,6 +627,12 @@ pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
             .filter(|game| marked.contains_key(&game.id))
             .count(),
     };
+    let set_aside = told_set_aside(ctx, &events, set_aside)
+        .await
+        .map_err(|_| ReadError::Database)?;
+    if let Some(user) = ctx.actor().user() {
+        offer_set_aside(user.id, &seen.paired, &events, &mut marked);
+    }
     let games = events
         .into_iter()
         .filter_map(|game| {
@@ -601,6 +645,7 @@ pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
         coaches: BTreeMap::new(),
         count,
         group,
+        set_aside,
     };
     if ctx.actor().user().is_none() {
         for game in &mut answer.games {
@@ -619,6 +664,58 @@ pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
         })
         .collect();
     Ok(answer)
+}
+
+/// The set-aside pairs as they are answered, the earliest first. Who set one
+/// aside is told to a logged-in reader only.
+async fn told_set_aside(
+    ctx: &Ctx,
+    events: &[Listed],
+    mut pairs: Vec<(i64, i64, Mark, SetBy)>,
+) -> Result<Vec<SetAside>, sqlx::Error> {
+    let order: HashMap<i64, usize> = events.iter().map(|game| game.id).zip(0..).collect();
+    pairs.sort_by_key(|&(one, other, ..)| (order[&one], order[&other]));
+    let names = match ctx.actor().user() {
+        Some(_) => {
+            let by: Vec<_> = pairs.iter().map(|(.., set)| set.user).collect();
+            ctx.display_names(&by).await?
+        }
+        None => DisplayNames::new(),
+    };
+    let game = |id: i64| events[order[&id]].clone();
+    let timezone = zone::of(ctx);
+    let mut told = Vec::new();
+    for (one, other, mark, set) in pairs {
+        told.push(SetAside {
+            games: [game(one), game(other)],
+            mark,
+            by: names.get(&set.user).map(ToString::to_string),
+            at: set.at.with_timezone(&timezone),
+            may_undo: aside::may_undo(ctx, set.user).await,
+        });
+    }
+    Ok(told)
+}
+
+/// Says which clashes the user may set aside: a Clash or a Tight of which they
+/// coach one of the two teams.
+fn offer_set_aside(
+    user: UserId,
+    teams: &HashMap<String, Team>,
+    events: &[Listed],
+    marked: &mut BTreeMap<i64, Marked>,
+) {
+    let team: HashMap<i64, &str> = events
+        .iter()
+        .map(|game| (game.id, game.team.as_str()))
+        .collect();
+    for (id, marked) in marked {
+        for clash in &mut marked.clashes {
+            let of = [team[id], team[&clash.with]];
+            clash.may_set_aside =
+                aside::settable(clash.mark) && aside::coaches_one(user, teams, of);
+        }
+    }
 }
 
 /// `GET /games/clashes`.

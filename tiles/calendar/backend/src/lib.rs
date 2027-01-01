@@ -9,6 +9,7 @@ use skali_module_api::{
 use tile_teams_api::Roster;
 
 mod api;
+mod aside;
 mod check;
 mod clashes;
 mod cli;
@@ -203,6 +204,14 @@ pub fn module() -> Module {
             // As the two `GET`s, with a visitor's own links in the body
             Route::post("/games", "games.read", links::read_games),
             Route::post("/games/clashes", "games.read", links::read_clashes),
+            // Every reader: the handlers take a coach of one of the games, who
+            // set the pair aside and an admin only
+            Route::put("/games/set-aside/{one}/{other}", "games.read", aside::put),
+            Route::delete(
+                "/games/set-aside/{one}/{other}",
+                "games.read",
+                aside::delete,
+            ),
             Route::get("/games/coaches", "games.read", api::read_coaches),
             Route::get("/games/requests", "games.reschedule", requests::read_mine),
             Route::get("/games/requests/sent", "games.read", handling::read_sent),

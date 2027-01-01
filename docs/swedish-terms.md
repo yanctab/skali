@@ -128,6 +128,7 @@ The words of the kit's marks on a game (`frontend/kit/src/texts`), accepted by t
 | to review | att granska | |
 | moves to (a new time) | flyttas till | Before the new time of an accepted request |
 | remove (a pick) | ta bort | On a chip: "Ta bort Ann" |
+| set aside (a clash) | lägga åt sidan | Proposed, not yet accepted by the developer. What is set aside is "lagd åt sidan" |
 
 ## Teams
 

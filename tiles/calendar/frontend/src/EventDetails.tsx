@@ -13,7 +13,7 @@ import {
   type TilePageProps,
 } from "@skali/kit";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { GameClashes } from "./Clashes";
+import { ChangingGameClashes, type AsideMethod } from "./Clashes";
 import { GameGroup } from "./Group";
 import type { Changes } from "./eventFields";
 import {
@@ -60,6 +60,8 @@ interface FactsProps {
   clashes?: Clashes | null;
   /** Opens the other game of a clash. */
   onShow?: (game: CalendarEvent) => void;
+  /** Sets a clashing pair aside, or brings it back. */
+  onAside?: (method: AsideMethod, one: number, other: number) => Promise<void>;
   /** The focus goes to the facts, as when another game was asked for from them. */
   focusFacts?: boolean;
   /** What may be asked about the event, shown with its facts. */
@@ -232,7 +234,7 @@ function TakeBackMark({ event, onMark }: { event: CalendarEvent; onMark: Changes
 /** All that is shown of an event, with its description under the rows. */
 export function EventFacts(props: FactsProps) {
   const { event, description, failed, changes, focusDelete, focusEdit, colours } = props;
-  const { clashes, onShow, focusFacts, asking } = props;
+  const { clashes, onShow, onAside, focusFacts, asking } = props;
   const cancelled = event.status === "cancelled";
   const gathers = !cancelled && !event.all_day && event.gathers_at !== event.starts_at;
   // A tag is a question to those who can answer it
@@ -291,7 +293,9 @@ export function EventFacts(props: FactsProps) {
       {clashes?.group && onShow && (
         <GameGroup event={event} group={clashes.group} onShow={onShow} />
       )}
-      {clashes && onShow && <GameClashes event={event} clashes={clashes} onShow={onShow} />}
+      {clashes && onShow && (
+        <ChangingGameClashes event={event} clashes={clashes} onShow={onShow} onAside={onAside} />
+      )}
       {toMark && <MarkGame event={event} onMark={toMark.onMark} />}
       {toTakeBack && <TakeBackMark event={event} onMark={toTakeBack.onMark} />}
       {asking?.(event)}

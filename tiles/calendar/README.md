@@ -150,6 +150,7 @@ Schema `calendar`:
 | `request_suggestion` | the suggestions of a request: `request_id`, `position`, `day`, `earliest`, `latest` |
 | `game_changes` | at most one row (`id` is 1): `responsible` (the id of the user the requests are mailed to, or empty) and `margin` (the minutes of [tight](#clashes): a whole number from 0 to 120, both included, where 0 means that no game is Tight by its times; 30 until set. One stored above 120, from when the range was 0 to 240, is read and used as 120) |
 | `team_pair` | the pairs chosen by hand: `team` (a team of the calendar) and `team_id` (its id in `teams`, with no key to it) |
+| `set_aside` | the pairs that are [set aside](#setting-a-clash-aside): `one_id` and `other_id` (the two games' events, the lower id first; deleted with either), `set_by` (the user's id only, ADR 0016), `set_at` |
 | `team_colour` | each team's colour: `team` (a team of the calendar) and `colour` (1 to 16) |
 | `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error`, `why` (`jsonb`: the same reason as a code with what the sentence names), `skipped` (`jsonb`: the events of the feed that could not be read, each with `title`, `date` and `reason`) |
 
@@ -453,8 +454,10 @@ The game schedule's routes are its own, so that its grant opens nothing else.
 |---|---|---|
 | `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing. It also takes `coach`, any number of times, a name of `GET /games/coaches`: those coaches' games are listed with those of `team`, without games of no team (a visitor's `coach` is passed over); and `clashes=true`, `other_halls=true` and `no_coach=true`, the three boxes (`clashes_invalid`, `other_halls_invalid` and `no_coach_invalid` for another value than `true` or `false`). `no_coach` is passed over with fewer than two coaches. `requests=true` is the box [Requests](#handling-requests) (`requests_invalid` for another value) |
 | `POST /games` | `calendar.games.read` | as `GET /games`, with the same parameters, and a body `{"links": [{"coach", "team"}]}`: a visitor's [own links](#own-links), which count where a box is ticked. `400 {"reason": "link_invalid"}` when the body cannot be read; a logged-in user's is passed over |
-| `GET /games/clashes` | `calendar.games.read` | `200 {"games", "coaches", "count"}`: the coming games that [clash](#clashes), the earliest first, each as `GET /games` gives it with `clash`, its mark (`clash`, `tight`, `same-cup` or `not-final`), and `clashes`, a list of `{"with", "mark", "coaches"}`: the other game's `id` and the shared coaches' names. `coaches` holds each team's coaches under the calendar's name of it. To a visitor both `coaches` are empty. It takes the parameters of `GET /games` but the boxes: with a `coach`, only the clashes of the checked coaches are told (see [the picks](#picks-on-the-game-schedule)), and `count` is `{"games", "clashing"}`: the coming games that the parameters list, not cancelled, and how many of them clash. With two or more coaches it also has `group`, see [Group mode](#group-mode): `{"games": [...]}`, the listed games that need a coach, each as `GET /games` gives it with `free` (names), `busy` (`{"coach", "game", "hall"}`: their game in the way, and whether it is the hall and not the time), `taken` (`{"coach", "game", "why"}`: who is free but not given a game without `suggested`, with the game they are given that is in the way, and why: `time`, `hall_limit`, `tight` or `team_halls`), `suggested` (a name, or null) and `no_coach` |
+| `GET /games/clashes` | `calendar.games.read` | `200 {"games", "coaches", "count"}`: the coming games that [clash](#clashes), the earliest first, each as `GET /games` gives it with `clash`, its mark (`clash`, `tight`, `same-cup` or `not-final`), and `clashes`, a list of `{"with", "mark", "coaches"}`: the other game's `id` and the shared coaches' names. `coaches` holds each team's coaches under the calendar's name of it. To a visitor both `coaches` are empty. It takes the parameters of `GET /games` but the boxes: with a `coach`, only the clashes of the checked coaches are told (see [the picks](#picks-on-the-game-schedule)), and `count` is `{"games", "clashing"}`: the coming games that the parameters list, not cancelled, and how many of them clash. With two or more coaches it also has `group`, see [Group mode](#group-mode): `{"games": [...]}`, the listed games that need a coach, each as `GET /games` gives it with `free` (names), `busy` (`{"coach", "game", "hall"}`: their game in the way, and whether it is the hall and not the time), `taken` (`{"coach", "game", "why"}`: who is free but not given a game without `suggested`, with the game they are given that is in the way, and why: `time`, `hall_limit`, `tight` or `team_halls`), `suggested` (a name, or null) and `no_coach`. Also `set_aside`: the pairs that would clash were they not [set aside](#setting-a-clash-aside), the earliest first, each `{"games": [game, game], "mark", "at"}`, with `by`, the name of who set it aside, for a logged-in caller, and `may_undo` where the caller may. A clash that the caller may set aside has `may_set_aside` |
 | `POST /games/clashes` | `calendar.games.read` | as `GET /games/clashes`, with the same parameters and the body of `POST /games` |
+| `PUT /games/set-aside/{one}/{other}` | `calendar.games.read` | [sets aside](#setting-a-clash-aside) the clash of the two games, by their ids: `204`, also when it is already. `403 {"reason": "forbidden"}` for who coaches neither team, a visitor included; `409 {"reason": "not_clashing"}` for two games that are not a Clash or a Tight |
+| `DELETE /games/set-aside/{one}/{other}` | `calendar.games.read` | undoes it: `204`. `403 {"reason": "forbidden"}` for another than who set it aside or an admin; `409 {"reason": "not_set_aside"}` |
 | `GET /games/coaches` | `calendar.games.read` | `200 {"coaches": [{"name", "teams"}]}`: who can be picked, by name, each with the calendar's names of their teams that have a match or a cup, with those of the caller's [own links](#own-links). Empty to a visitor |
 | `GET /games/events/{id}/description` | `calendar.games.read` | as `GET /events/{id}/description`, of a match or a cup only; another event is `404` |
 | `GET /games/seasons` | `calendar.games.read` | as `GET /seasons`, counting matches and cups only |
@@ -495,6 +498,31 @@ overlap, Tight where the halls cannot be told, one team on a day, and three hall
 game without a venue may be the third hall (then every change of hall of that day is Not final). A
 game takes its worst mark: Clash, then Tight, then Same cup, then Not final. A played game has no
 mark and takes no part.
+
+### Setting a clash aside
+
+A coach can set a **Clash** or a **Tight** aside, in a game's details: "this is fine, I can deal
+with it". Same cup and Not final cannot be set aside.
+
+- **Who**: a coach of one of the two games' teams, as [paired](#teams) with `teams`. Own links make
+  no coach, and an admin who coaches neither team cannot.
+- **What it does**: the pair counts for nobody, anywhere: not in the marks, the clash totals, the
+  **Clashes** box or "Next clashes", and not in [group mode](#group-mode), the mail of a request or
+  `list_game_clashes`. A game with other clashes takes the worst of those that still count. "Same
+  day in different halls" is no clash, and still lists the games.
+- **In the [check of a new time](#asking-for-a-new-time)** the pair is left out only where the
+  checked time is the game's own. At another time it is checked as any other pair, since a new
+  time lapses the set-aside.
+- **Where it is read**: the game's details, folded under "Set aside (n)", with who set it aside and
+  the day. Everyone who sees the game schedule reads it; a visitor is not told who.
+- **Undo**: by who set it aside, or by an admin, who is a holder of `calendar.configure`.
+- **It lapses** as soon as either game gets a new time (start, end, gathering or all day) or venue,
+  through a sync, an edit by hand or an accepted request: the mark is back if the pair still
+  clashes. Changing the time back does not set it aside again. It also goes with a deleted game.
+
+A deleted account leaves what it set aside, named as "a deleted account"; only an admin can then
+undo it. The audit log has `calendar.clash.set_aside` and `calendar.clash.set_aside_undone`, with
+the ids of the two games.
 
 ### Group mode
 

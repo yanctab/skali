@@ -15,6 +15,7 @@ use skali_module_api::sqlx::{self, postgres::PgRow, PgConnection, Row};
 use skali_module_api::{Ctx, DeletionResult, Refused, User, UserId};
 use tile_teams_api::Team;
 
+use crate::aside::Aside;
 use crate::check::{self, Calendar, Sent, Time, Verdict};
 use crate::events::{self, Filter, Listed};
 use crate::source::{Kind, Status};
@@ -276,6 +277,7 @@ async fn verdicts(ctx: &Ctx, checked: Checked) -> Result<Vec<Verdict>, Error> {
         teams: &asked.teams,
         timezone: zone::of(ctx),
         margin: game_changes::settings(ctx.db()).await?.margin,
+        aside: &Aside::load(ctx.db()).await?,
     };
     Ok(checked
         .suggestions

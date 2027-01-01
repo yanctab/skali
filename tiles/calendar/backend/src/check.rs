@@ -8,6 +8,7 @@ use chrono_tz::Tz;
 use skali_module_api::serde::Serialize;
 use tile_teams_api::Team;
 
+use crate::aside::Aside;
 use crate::clashes::{self, Mark};
 use crate::events::Listed;
 use crate::requests::Suggestion;
@@ -88,6 +89,9 @@ pub struct Calendar<'a> {
     pub timezone: Tz,
     /// Of the clash rules.
     pub margin: TimeDelta,
+    /// The pairs that are set aside, by the ids of the games. They are left out
+    /// only where the game is checked at its own time.
+    pub aside: &'a Aside,
 }
 
 /// The other entries of an internal game: each of two of our teams has one, of
@@ -224,6 +228,7 @@ fn met(
     teams: &HashMap<String, Team>,
     checked: &HashSet<i64>,
     margin: TimeDelta,
+    aside: Option<&Aside>,
 ) -> BTreeMap<usize, Mark> {
     // The rules know a game by its id: each gets one of its own, the moved
     // entries below zero
@@ -249,8 +254,13 @@ fn met(
     );
     let mut met = BTreeMap::new();
     let ours = marked.iter().filter(|(&id, _)| id < 0);
-    for clash in ours.flat_map(|(_, marked)| &marked.clashes) {
+    let clashes = ours.flat_map(|(&id, marked)| marked.clashes.iter().map(move |c| (id, c)));
+    for (id, clash) in clashes {
         if let Ok(at) = usize::try_from(clash.with) {
+            let moved = &entries[id.unsigned_abs() as usize - 1];
+            if aside.is_some_and(|aside| aside.has(moved.id, near[at].0.id)) {
+                continue;
+            }
             let worst = met.entry(at).or_insert(clash.mark);
             *worst = clash.mark.max(*worst);
         }
@@ -354,7 +364,13 @@ pub fn check(suggestion: &Suggestion, game: &Listed, calendar: &Calendar) -> Ver
                 too_short: true,
             };
         }
-        starts(open, close - length, length, &near, calendar.margin)
+        let last = close - length;
+        let mut starts = starts(open, last, length, &near, calendar.margin);
+        // Where its own set-aside pairs are left out
+        if (open..=last).contains(&game.gathers_at) {
+            starts.push(game.gathers_at);
+        }
+        starts
     };
 
     let mut best: Option<BTreeMap<usize, Mark>> = None;
@@ -371,7 +387,16 @@ pub fn check(suggestion: &Suggestion, game: &Listed, calendar: &Calendar) -> Ver
                 moved_to(entry, start)
             })
             .collect();
-        let met = met(&entries, &near, calendar.teams, &checked, calendar.margin);
+        // A set-aside is of the game's own time: a new time lapses it
+        let own = entries[0].starts_at == game.starts_at;
+        let met = met(
+            &entries,
+            &near,
+            calendar.teams,
+            &checked,
+            calendar.margin,
+            own.then_some(calendar.aside),
+        );
         if met.values().any(|&mark| mark == Mark::Clash) {
             filling.extend(met.into_iter().filter(|&(_, mark)| mark == Mark::Clash));
         } else if best.as_ref().is_none_or(|best| met.len() < best.len()) {
@@ -485,6 +510,7 @@ mod tests {
             teams: &teams,
             timezone: Stockholm,
             margin: clashes::MARGIN,
+            aside: &Aside::default(),
         };
         check(&suggestion, &moved(), &calendar)
     }
@@ -635,6 +661,7 @@ mod tests {
             teams: &teams,
             timezone: Stockholm,
             margin: clashes::MARGIN,
+            aside: &Aside::default(),
         };
         let verdict = check(&window(10, 12), &coming[0], &calendar);
         let named: Vec<_> = verdict
