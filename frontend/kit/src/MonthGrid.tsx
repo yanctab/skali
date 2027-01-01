@@ -150,7 +150,10 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
 /** An event on a day, on one line; one that can be opened is a button. */
 function Chip({ event, day }: { event: GridEvent; day: string }) {
   const time = !event.allDay && dayOf(event.startsAt) === day ? clockOf(event.startsAt) : "";
-  const box = `relative rounded-field border-l-3 px-1 text-badge ${tones[event.tone].fill} ${tones[event.tone].edge} ${event.struck ? "text-muted line-through" : ""}`;
+  const { fill, edge } = event.outline
+    ? { fill: "bg-surface", edge: "border-transparent" }
+    : tones[event.tone];
+  const box = `relative rounded-field border-l-3 px-1 text-badge ${fill} ${edge} ${event.struck ? "text-muted line-through" : ""}`;
   const words = (
     <>
       <span className="block truncate">

@@ -21,7 +21,7 @@ use crate::game_changes;
 use crate::source::{Invalid, Kind, Skipped, Source, SourceRecord, Status};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
 use crate::why::Why;
-use crate::{events, fetch, group, links, pairs, repo, season, zone};
+use crate::{events, fetch, group, handling, links, pairs, repo, season, zone};
 use tile_teams_api::Team;
 
 /// A source as it is written: its name, whether it syncs daily, and its kind
@@ -89,6 +89,9 @@ pub struct Asked {
     /// `true` lists the games without a coach, where two or more coaches are
     /// picked, along with those of the other boxes.
     pub no_coach: Option<String>,
+    /// `true` lists the games with a request the caller sees, of the game
+    /// schedule only. With the other boxes it lists the games of any.
+    pub requests: Option<String>,
     pub kinds: Vec<String>,
     /// A season, such as `HT-26`.
     pub season: Option<String>,
@@ -126,6 +129,7 @@ impl From<Vec<(String, String)>> for Asked {
                 "clashes" => asked.clashes = Some(value),
                 "other_halls" => asked.other_halls = Some(value),
                 "no_coach" => asked.no_coach = Some(value),
+                "requests" => asked.requests = Some(value),
                 "kind" => asked.kinds.push(value),
                 "season" => asked.season = Some(value),
                 "from" => asked.from = Some(value),
@@ -154,6 +158,7 @@ pub enum ReadError {
     OtherHallsInvalid,
     LinkInvalid,
     NoCoachInvalid,
+    RequestsInvalid,
     LimitInvalid,
     OffsetInvalid,
     /// The team calendar was asked for no team.
@@ -369,6 +374,7 @@ pub async fn games(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
         ReadError::OtherHallsInvalid,
     )?;
     let without = flag(asked.no_coach.as_deref(), false, ReadError::NoCoachInvalid)?;
+    let requested = flag(asked.requests.as_deref(), false, ReadError::RequestsInvalid)?;
     let Schedule {
         mut filter,
         picked,
@@ -381,6 +387,12 @@ pub async fn games(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
             .await
             .map_err(|_| ReadError::Database)?;
         filter.ids = Some(ids);
+    }
+    if requested {
+        let ids = handling::listed(ctx)
+            .await
+            .map_err(|_| ReadError::Database)?;
+        filter.ids.get_or_insert_default().extend(ids);
     }
     events::list(ctx, &filter)
         .await
@@ -669,6 +681,7 @@ pub fn unread(error: ReadError) -> Response {
         ReadError::OtherHallsInvalid => "other_halls_invalid",
         ReadError::LinkInvalid => "link_invalid",
         ReadError::NoCoachInvalid => "no_coach_invalid",
+        ReadError::RequestsInvalid => "requests_invalid",
         ReadError::LimitInvalid => "limit_invalid",
         ReadError::OffsetInvalid => "offset_invalid",
         ReadError::TeamMissing => "team_missing",

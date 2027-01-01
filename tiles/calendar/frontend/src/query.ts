@@ -34,6 +34,8 @@ export interface Filter {
   otherHalls: boolean;
   /** The reader's own links on the game schedule, which narrow nothing. */
   links: OwnLink[];
+  /** The box of the games with a request. */
+  requests?: boolean;
   /** Only for two or more picked coaches; it is not saved. */
   noCoach?: boolean;
 }
@@ -166,8 +168,8 @@ export const isGroup = ({ coaches }: Filter) => coaches.length > 1;
 const narrowsToNoCoach = (filter: Filter) => filter.noCoach === true && isGroup(filter);
 
 /** Whether what the game schedule keeps in view narrows the list. */
-const pickedAbove = ({ coaches, clashes, otherHalls }: Filter) =>
-  coaches.length > 0 || clashes || otherHalls;
+const pickedAbove = ({ coaches, clashes, otherHalls, requests }: Filter) =>
+  coaches.length > 0 || clashes || otherHalls || requests === true;
 
 /** Each filter counts once when something is chosen; club events when left out. */
 function filterCount(
@@ -236,6 +238,7 @@ function filtered(list: string, query: URLSearchParams, filter: Filter): string 
   if (filter.clashes) query.append("clashes", "true");
   if (filter.otherHalls) query.append("other_halls", "true");
   if (narrowsToNoCoach(filter)) query.append("no_coach", "true");
+  if (filter.requests) query.append("requests", "true");
   return `${list}?${query}`;
 }
 

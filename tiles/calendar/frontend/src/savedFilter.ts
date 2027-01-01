@@ -25,6 +25,7 @@ interface Saved {
   coaches?: string[];
   clashes?: boolean;
   other_halls?: boolean;
+  requests?: boolean;
   season: string;
   kinds: Kind[];
   origins: Origin[];
@@ -70,7 +71,9 @@ export function savedCalendar(
       if (!saved) return null;
       const { teams, coaches = [], season, kinds, origins, club_events: club, view } = saved;
       const { clashes = false, other_halls: otherHalls = false, links = [] } = saved;
-      const filter = { teams, coaches, season, kinds, origins, club, clashes, otherHalls, links };
+      const ticked = saved.requests ? { requests: true } : {};
+      const boxes = { clashes, otherHalls, ...ticked };
+      const filter = { teams, coaches, season, kinds, origins, club, ...boxes, links };
       return { filter, view };
     },
 

@@ -87,11 +87,14 @@ interface SchedulePicksProps {
   filter: Filter;
   /** The coaches there are to pick from; none for a visitor. */
   coaches: Coach[];
+  /** Set for those who follow requests: the handler and coaches. */
+  showRequests?: boolean;
   onChange: (filter: Filter) => void;
 }
 
 /** Whose games the game schedule checks and which it lists, always in view. */
-export function SchedulePicks({ filter, coaches, onChange }: SchedulePicksProps) {
+export function SchedulePicks(props: SchedulePicksProps) {
+  const { filter, coaches, showRequests, onChange } = props;
   const change = (part: Partial<Filter>) => onChange({ ...filter, ...part });
   return (
     <div className="flex flex-col gap-3">
@@ -114,6 +117,13 @@ export function SchedulePicks({ filter, coaches, onChange }: SchedulePicksProps)
           checked={filter.otherHalls}
           onChange={(event) => change({ otherHalls: event.target.checked })}
         />
+        {showRequests && (
+          <Checkbox
+            label={calendarTexts.requests}
+            checked={filter.requests ?? false}
+            onChange={(event) => change({ requests: event.target.checked })}
+          />
+        )}
         {isGroup(filter) && (
           <Checkbox
             label={calendarTexts.noCoach}

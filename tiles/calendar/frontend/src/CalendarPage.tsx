@@ -30,6 +30,7 @@ import {
 import { FilterControls, SchedulePicks, TeamPicker } from "./FilterControls";
 import { GamesWithoutCoach } from "./Group";
 import { OwnLinks } from "./OwnLinks";
+import { RequestsOfGame } from "./RequestFacts";
 import { ToAsk } from "./SendRequest";
 import {
   clashesList,
@@ -52,7 +53,16 @@ import {
   type OwnLink,
   type Season,
 } from "./query";
-import { mayAsk, useRequests } from "./requests";
+import {
+  isOpen,
+  mayAsk,
+  movedGames,
+  requestMarks,
+  requestsAsked,
+  useRequests,
+  useSent,
+  withMoved,
+} from "./requests";
 import { afterReset, savedCalendar, type Shown } from "./savedFilter";
 import {
   clashMarks,
@@ -259,6 +269,16 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   const [back] = useState(focusBack);
   // What the reader may ask a new time for: of the game schedule only
   const requests = useRequests(client, moduleId, preset.clashes === true, changed);
+  // The sent requests, which a visitor sees the accepted ones of
+  const { sent, unread } = useSent(client, moduleId, preset.clashes === true, changed);
+
+  // A manual game is moved as it is accepted: the open details follow it
+  useEffect(() => {
+    setDetails((now) => {
+      const fresh = sent?.requests.find(({ game }) => game.id === now?.id)?.game;
+      return now && fresh && fresh.starts_at !== now.starts_at ? fresh : now;
+    });
+  }, [sent]);
 
   useEffect(() => {
     readMayEdit(client, moduleId, preset.prefix).then(
@@ -296,6 +316,11 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       setSeasons(opened.seasons ?? []);
       setUnlisted(opened.failed);
       setTimezone(opened.timezone);
+      // The link of a mail about a request asks for the requests, in a list
+      if (preset.clashes && requestsAsked(window.location.search)) {
+        setFilter((now) => ({ ...now, requests: true }));
+        setView("list");
+      }
       setRestored(true);
     });
     return () => {
@@ -635,6 +660,31 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         ? inPeriod.events
         : null;
   const shownFilter = (view === "list" && listed?.filter) || filter;
+  const seasonShown = seasons.find(({ name }) => name === shownFilter.season);
+  // An accepted game has an outline at its new time, among what is listed
+  const outlines = movedGames(sent?.requests ?? []).filter(
+    (outline) =>
+      (shownFilter.kinds.length === 0 || shownFilter.kinds.includes(outline.kind)) &&
+      (shownFilter.origins.length === 0 || shownFilter.origins.includes(outline.origin)) &&
+      (!seasonShown ||
+        (day(outline.starts_at) >= seasonShown.starts_on &&
+          day(outline.starts_at) <= seasonShown.ends_on)) &&
+      // Under the other boxes, only that of a game that is listed
+      (!(shownFilter.clashes || shownFilter.otherHalls) ||
+        shownFilter.requests ||
+        shown?.some(({ id }) => id === outline.moved!.id)),
+  );
+  // As far as the list is read: from its first day, and to its last with more
+  const first = listed?.before[0];
+  const last = listed?.ahead[listed.ahead.length - 1];
+  const days =
+    view !== "list"
+      ? period(view, date)
+      : {
+          from: first ? day(first.starts_at) : (listed?.start ?? start),
+          to: listed?.more && last ? day(last.starts_at) : undefined,
+        };
+  const teamsShown = pickedTeams(shownFilter, coaches);
   // In the list, what is ahead is what is planned, and only when all of it is read
   const teamHasNothing =
     shown !== null &&
@@ -675,18 +725,33 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         clashes={clashes}
         onShow={showGame}
         focusFacts={focusFacts}
-        asking={(event) =>
-          mayAsk(requests.mine, event, new Date()) && (
-            <AskForNewTime
-              client={client}
-              moduleId={moduleId}
-              game={event}
-              draft={requests.mine?.drafts.find(({ game }) => game.id === event.id)}
-              timezone={timezone}
-              onDraft={requests.reload}
-            />
-          )
-        }
+        asking={(event) => {
+          const ofGame = sent?.requests.filter(({ games }) => games.includes(event.id)) ?? [];
+          return (
+            preset.clashes && (
+              <>
+                <RequestsOfGame
+                  client={client}
+                  moduleId={moduleId}
+                  requests={ofGame}
+                  handles={sent?.handles ?? false}
+                  onChanged={() => setChanged((count) => count + 1)}
+                />
+                {/* One open request to a game */}
+                {mayAsk(requests.mine, event, new Date()) && !ofGame.some(isOpen) && (
+                  <AskForNewTime
+                    client={client}
+                    moduleId={moduleId}
+                    game={event}
+                    draft={requests.mine?.drafts.find(({ game }) => game.id === event.id)}
+                    timezone={timezone}
+                    onDraft={requests.reload}
+                  />
+                )}
+              </>
+            )
+          );
+        }}
         aside={
           clashes &&
           (clashes.group ? (
@@ -776,7 +841,16 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
             )}
             {preset.clashes && (
               <div className="mb-4 flex flex-col gap-3">
-                <SchedulePicks filter={filter} coaches={coaches} onChange={change} />
+                <SchedulePicks
+                  filter={filter}
+                  coaches={coaches}
+                  showRequests={
+                    filter.requests ||
+                    sent?.handles ||
+                    sent?.requests.some(({ details }) => details)
+                  }
+                  onChange={change}
+                />
                 <OwnLinks
                   coaches={coaches.map(({ name }) => name)}
                   teams={teams ?? []}
@@ -810,6 +884,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
           {refused && <Message>{refused}</Message>}
           {unchecked && <Message>{calendarTexts.clashesUnread}</Message>}
           {requests.unread && <Message>{calendarTexts.requestsUnread}</Message>}
+          {unread && <Message>{calendarTexts.sentUnread}</Message>}
           {requests.mine && (
             <ToAsk
               client={client}
@@ -844,7 +919,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
             onDate={setPicked}
             noun={preset.noun}
             timezone={timezone}
-            events={shown}
+            events={shown && withMoved(shown, outlines, { teams: teamsShown, ...days })}
+            requests={sent ? requestMarks(sent.requests) : undefined}
             colours={colours}
             marks={clashes ? clashMarks(clashes) : undefined}
             notes={clashes ? suggestions(clashes) : undefined}

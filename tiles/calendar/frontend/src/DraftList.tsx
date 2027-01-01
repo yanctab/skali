@@ -5,7 +5,7 @@ import { clock, day, dayName, gameTitle, type CalendarEvent } from "./schedule";
 import { calendarTexts } from "./texts";
 
 /** A suggestion on one line. */
-function line({ date, from, to }: Suggestion): string {
+export function line({ date, from, to }: Suggestion): string {
   const time = !from
     ? calendarTexts.anyTime
     : to

@@ -29,6 +29,11 @@ export interface GridEvent {
   clash?: ClashKind;
   /** Where a request about it stands. */
   request?: EventRequest;
+  /**
+   * Drawn with no fill, so that only its request's outline shows: where
+   * something is to go, not where it is.
+   */
+  outline?: boolean;
   /** Its team's colour, shown as a dot, also in place of the kind's. */
   colour?: TeamColour;
   /** The event is off, such as cancelled. */

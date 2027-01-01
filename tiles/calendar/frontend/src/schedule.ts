@@ -32,6 +32,8 @@ export interface CalendarEvent {
   all_day: boolean;
   gathers_at: string;
   venue: string;
+  /** On an outline at a new time: the game it stands for, still at its old one. */
+  moved?: CalendarEvent;
 }
 
 /** One clash of a game. */
