@@ -434,6 +434,12 @@ rekeys() {
 }
 refuses "secrets-rekey without the old key, after a changed key, names --old-key" \
     "After a changed key, give the old one with --old-key <file>" just secrets-rekey club
+wrong="$tmp/other/key"
+refuses "secrets-rekey with a wrong --old-key says that the given key cannot read the secrets" \
+    "the old key given with --old-key cannot read the secrets in $repo/$secrets" \
+    just secrets-rekey club --old-key "$wrong"
+check "without the --old-key hint" bash -c '! grep -qF "After a changed key" "$0"' "$tmp/refusal"
+check "and changes nothing" cmp "$tmp/before" "$secrets"
 reset_cluster
 check "secrets-rekey encrypts the secrets anew, for the keys of .sops.yaml only" rekeys
 rekey_shows_nothing() { ! grep -q 'not-a-real-secret\|AGE-SECRET-KEY' "$STATE/calls" "$tmp/said"; }

@@ -38,10 +38,11 @@ require_key() {
 Make it readable by you only: chmod 600 '$SKALI_AGE_KEY_FILE'" >&2
 }
 
-# require_recipient <sops file> [<hint>]: this machine's age key is one that the
-# file is encrypted to; the hint ends the refusal when it is not
+# require_recipient <sops file> [<hint>] [<refusal>]: this machine's age key is one that
+# the file is encrypted to; when it is not, the refusal begins what is said, which
+# the hint ends
 require_recipient() {
-    local file="$1" hint="${2:-}" mine recipients recipient
+    local file="$1" hint="${2:-}" refusal="${3:-}" mine recipients recipient
     # what age-keygen says of a file it cannot read may quote it: not shown
     mine="$(age-keygen -y "$SKALI_AGE_KEY_FILE" 2> /dev/null)" || die "$SKALI_AGE_KEY_FILE is not an age key
 Put your copy of the key there, as your password manager has it, readable by you only"
@@ -49,7 +50,7 @@ Put your copy of the key there, as your password manager has it, readable by you
     while IFS= read -r recipient; do
         ! grep -qxF -- "$recipient" <<< "$mine" || return 0
     done <<< "$recipients"
-    die "the age key for $file is missing: it is encrypted to ${recipients:0:24}...,
+    die "${refusal:-the age key for $file is missing}: it is encrypted to ${recipients:0:24}...,
 and $SKALI_AGE_KEY_FILE holds another key.
 Put your copy of the right key there, as your password manager has it, readable by you only${hint:+
 $hint}"
