@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # up.sh up|down|ready: what skali's checks need, Docker and the database. A
 # wrapper: it starts and stops nothing itself, it calls the recipes that do.
-# The cluster is not looked at. `ready` starts nothing and is silent when all is
-# ready.
+# `up` also says how the local cluster is. `ready` starts nothing, does not look
+# at the cluster, and is silent when all is ready.
 source "$(dirname "$0")/lib.sh"
 
 url="${SKALI_DATABASE_URL:-}"
@@ -70,8 +70,21 @@ up() {
             status=1
         fi
     fi
+    cluster
     [[ $status -eq 0 ]] || return 1
     just ready
+}
+
+# The line about the local cluster, as information only: it never fails `up`
+cluster() {
+    local state
+    if state="$(cluster_state 2>&1)"; then
+        echo "cluster: ${state:-none}"
+    else
+        # the last line is cluster_state's own reason, after what k3d wrote
+        state="${state##*$'\n'}"
+        echo "cluster: unknown: ${state#error: }"
+    fi
 }
 
 ready() {

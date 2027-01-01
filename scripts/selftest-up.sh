@@ -8,7 +8,7 @@ set -euo pipefail
 skali="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
-unset SKALI_DIR REPO_DIR INVOCATION_DIR SKALI_DATABASE_URL
+unset SKALI_DIR REPO_DIR INVOCATION_DIR SKALI_DATABASE_URL SKALI_CLUSTER
 failed=0
 
 check() { # check <name> <command...>
@@ -64,7 +64,14 @@ STUB
 cat > "$tmp/bin/k3d" << 'STUB'
 #!/usr/bin/env bash
 echo "k3d $*" >> "$STATE/calls"
-exit 1
+# real k3d cannot list the clusters without Docker
+[[ ! -e "$STATE/k3d-down" && ! -e "$STATE/docker-down" ]] || { echo "FATA[0000] Failed to list clusters" >&2; exit 1; }
+# the cluster skali runs while $STATE/cluster holds its number of running servers
+if [[ -e "$STATE/cluster" ]]; then
+    printf '[{"name":"skali","serversRunning":%s}]\n' "$(cat "$STATE/cluster")"
+else
+    echo '[]'
+fi
 STUB
 printf '#!/usr/bin/env bash\n' > "$tmp/bin/sleep"
 chmod +x "$tmp/bin"/*
@@ -91,7 +98,7 @@ gives() {
 up_starts_postgres() {
     fresh
     echo 2 > "$state/starting"
-    gives 0 up "docker: already up" "postgres: started" &&
+    gives 0 up "docker: already up" "postgres: started" "cluster: none" &&
         [[ -e "$state/running" && "$(cat "$state/starting")" == 0 ]]
 }
 check "up starts Postgres, waits for it and prints a line per piece" up_starts_postgres
@@ -100,7 +107,7 @@ up_twice() {
     fresh
     run up > /dev/null 2>&1 || return 1
     : > "$state/calls"
-    gives 0 up "docker: already up" "postgres: already up" &&
+    gives 0 up "docker: already up" "postgres: already up" "cluster: none" &&
         ! grep -E '^docker (run|start|stop|rm) ' "$state/calls"
 }
 check "up a second time changes nothing and reports each piece as already up" up_twice
@@ -108,17 +115,18 @@ check "up a second time changes nothing and reports each piece as already up" up
 up_starts_stopped_container() {
     fresh
     touch "$state/container"
-    gives 0 up "docker: already up" "postgres: started" && grep -q '^docker start ' "$state/calls"
+    gives 0 up "docker: already up" "postgres: started" "cluster: none" && grep -q '^docker start ' "$state/calls"
 }
 check "up starts a stopped container" up_starts_stopped_container
 
 no_docker="docker: missing: Docker does not answer: start it (sudo systemctl start docker); if it runs, 'just setup' puts you in the docker group"
 no_postgres="postgres: missing: it needs Docker, or SKALI_DATABASE_URL set to a database"
+no_cluster_answer="cluster: unknown: k3d could not list the clusters: is Docker running?"
 
 up_without_docker() {
     fresh
     touch "$state/docker-down"
-    gives 1 up "$no_docker" "$no_postgres"
+    gives 1 up "$no_docker" "$no_postgres" "$no_cluster_answer"
 }
 check "up without Docker says how to fix it and fails" up_without_docker
 
@@ -126,7 +134,7 @@ url=postgres://ann@db.club.example/skali
 
 up_with_url() {
     fresh
-    SKALI_DATABASE_URL=$url gives 0 up "docker: already up" "postgres: already up (SKALI_DATABASE_URL)" &&
+    SKALI_DATABASE_URL=$url gives 0 up "docker: already up" "postgres: already up (SKALI_DATABASE_URL)" "cluster: none" &&
         [[ ! -e "$state/container" ]]
 }
 check "up counts a reachable SKALI_DATABASE_URL as the database" up_with_url
@@ -136,7 +144,7 @@ url_down="postgres: missing: the database at SKALI_DATABASE_URL does not accept 
 up_with_unreachable_url() {
     fresh
     touch "$state/url-down"
-    SKALI_DATABASE_URL=$url gives 1 up "docker: already up" "$url_down" && [[ ! -e "$state/container" ]]
+    SKALI_DATABASE_URL=$url gives 1 up "docker: already up" "$url_down" "cluster: none" && [[ ! -e "$state/container" ]]
 }
 check "up fails when the database at SKALI_DATABASE_URL does not accept connections" up_with_unreachable_url
 
@@ -144,7 +152,7 @@ up_never_ready() {
     fresh
     echo 1000 > "$state/starting"
     gives 1 up "docker: already up" \
-        "postgres: missing: Postgres does not accept connections after 30 seconds: see 'docker logs skali-postgres'"
+        "postgres: missing: Postgres does not accept connections after 30 seconds: see 'docker logs skali-postgres'" "cluster: none"
 }
 check "up fails when Postgres does not accept connections in time" up_never_ready
 
@@ -152,13 +160,30 @@ up_cannot_start() {
     fresh
     touch "$state/port-taken"
     gives 1 up "docker: already up" \
-        "postgres: missing: docker: Error response from daemon: port is already allocated (run 'just db-up' to see all of it)"
+        "postgres: missing: docker: Error response from daemon: port is already allocated (run 'just db-up' to see all of it)" "cluster: none"
 }
 check "up says on one line why Postgres could not be started" up_cannot_start
+
+up_reports_the_cluster() {
+    fresh
+    echo 1 > "$state/cluster"
+    gives 0 up "docker: already up" "postgres: started" "cluster: running" || return 1
+    echo 0 > "$state/cluster"
+    gives 0 up "docker: already up" "postgres: already up" "cluster: stopped"
+}
+check "up says whether the cluster runs, is stopped or is not there" up_reports_the_cluster
+
+up_when_k3d_cannot_answer() {
+    fresh
+    touch "$state/k3d-down"
+    gives 0 up "docker: already up" "postgres: started" "$no_cluster_answer"
+}
+check "up still succeeds when k3d cannot say how the cluster is" up_when_k3d_cannot_answer
 
 ready_when_ready() {
     fresh
     run up > /dev/null 2>&1 || return 1
+    : > "$state/calls"
     [[ -z "$(run ready 2>&1)" ]] && run ready && ! grep '^k3d ' "$state/calls"
 }
 check "ready is silent when Docker and the database are ready, and leaves the cluster out" ready_when_ready

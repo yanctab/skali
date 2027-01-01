@@ -158,7 +158,9 @@ just up               make the machine ready for the checks: check that Docker r
                       local Postgres when it is not running and wait until it accepts
                       connections; prints a line for each, already up, started or missing with
                       how to fix it, and fails when one is missing. With SKALI_DATABASE_URL set,
-                      that database is used instead of the local one
+                      that database is used instead of the local one. Says too how the local
+                      cluster is (running, stopped, none, or unknown when k3d cannot answer),
+                      which never makes it fail
 just ready            the same check without starting anything: silent when Docker and the
                       database are ready, else a line per missing piece and it fails; the
                       local cluster is not looked at
