@@ -688,8 +688,13 @@ cluster cannot be rebuilt. Make the copy once, right after `just secrets-key`:
 
 Never put the key in a repo, a mail or a chat. `just secrets-check <deployment>` tells you that the
 key is in place, without showing it. When others on the computer can read the file,
-`just secrets-edit`, `just secrets-apply` and `just backup-storage-up` warn; `chmod 600` on the file
-puts it right.
+`just secrets-edit`, `just secrets-apply`, `just backup-storage-up`, `just db-restore` and
+`just db-backups-remove` warn and go on, and so do `just cluster-up` and `just argocd-up` when they
+make a removed backup storage again; `just secrets-check` and `just secrets-rekey` refuse.
+`chmod 600` on the file puts it right.
+
+`just secrets-edit` refuses a key that the deployment's secrets are not encrypted to, before it opens
+the editor, also when another of your keys could read them.
 
 #### A new computer
 
