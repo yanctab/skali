@@ -30,7 +30,8 @@
 ### 1. The panel's layout is part of the build
 
 - Each variant has a **panel config**: a JSON file `panel-<variant>.json`, or `panel-skali.json`
-  when no variant is given.
+  when no variant is given. Where there is no `panel-skali.json`, the file of the variant that is
+  then built is used.
 - The panel config holds:
   - the panel's **name**;
   - the **header** (the welcome section of ADR 0015): label, heading, description, and whether it

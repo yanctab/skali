@@ -5,7 +5,7 @@
 #   variant-app.sh <variant> [--default-panel | --listing]
 #
 # The panel config is the variant's, or panel-skali.json with --default-panel
-# (the caller was given no variant).
+# (the caller was given no variant, and panel-skali.json exists).
 #
 # With --listing it is instead the program that lists the tiles (`just tiles`,
 # `just panel-init`): no panel config is built in, it cannot serve, and it is
