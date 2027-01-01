@@ -347,6 +347,17 @@ local_db_running() {
         [[ -n "$(docker ps -q -f "name=^$SKALI_DB_CONTAINER\$" 2> /dev/null)" ]]
 }
 
+# The restart policy of the db-up container: it comes back after a restart of
+# the machine, unless it was stopped
+SKALI_DB_RESTART=unless-stopped
+
+# True when the db-up container exists, running or not, with another policy.
+local_db_lacks_restart_policy() {
+    local policy
+    policy="$(docker container inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$SKALI_DB_CONTAINER" 2> /dev/null)" &&
+        [[ "$policy" != "$SKALI_DB_RESTART" ]]
+}
+
 # Prints the database URL for tests: SKALI_DATABASE_URL, else the db-up
 # database. Dies when neither is there.
 database_url() {
