@@ -11,17 +11,17 @@ async function asAdmin(page: Page) {
 }
 
 /** A write of the panel's own, to set a test up. */
-async function send(page: Page, path: string, body: object) {
+async function send(page: Page, path: string, body: object, method = "POST") {
   await page.evaluate(
-    async ([path, body]) => {
+    async ([path, body, method]) => {
       const response = await fetch(path as string, {
-        method: "POST",
+        method: method as string,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
       if (!response.ok) throw new Error(`${path}: ${response.status}`);
     },
-    [path, body] as const,
+    [path, body, method] as const,
   );
 }
 
@@ -38,6 +38,10 @@ async function addEvent(page: Page, day: string, fields: object) {
 test("a team's colour list saves only a real choice, and has one width", async ({ page }) => {
   await asAdmin(page);
   await addEvent(page, "2094-03-01", { title: "Colour practice", team: "Smoke Colours" });
+  // A run before this one on the same database has moved the colour down the
+  // list, where the arrows would end up at its last entry
+  const start = { team: "Smoke Colours", colour: 1 };
+  await send(page, "/api/modules/calendar/admin/teams/colour", start, "PUT");
   await page.goto("/calendar/admin");
   await page.getByRole("tab", { name: "Teams" }).click();
   const list = page.getByLabel("Colour for Smoke Colours");
@@ -58,8 +62,14 @@ test("a team's colour list saves only a real choice, and has one width", async (
 
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
+  // Says apart a list that did not take the keys from a save that is slow
+  await expect(list).not.toHaveValue(stored);
   const moved = await list.inputValue();
+  // The save may take longer than an expect waits, where the machine stalls, so
+  // its answer is waited for; what the page says of it comes after
+  const answered = page.waitForResponse("**/admin/teams/colour");
   await page.keyboard.press("Enter");
+  expect((await answered).status()).toBe(204);
   await expect(page.getByRole("status")).toContainText("Smoke Colours");
   await expect(list).toHaveValue(moved);
   expect(writes).toBe(1);
