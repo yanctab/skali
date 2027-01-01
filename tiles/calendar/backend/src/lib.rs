@@ -13,6 +13,7 @@ mod aside;
 mod check;
 mod clashes;
 mod cli;
+mod coach_send;
 mod events;
 mod fetch;
 mod game_changes;
@@ -215,6 +216,11 @@ pub fn module() -> Module {
             Route::get("/games/coaches", "games.read", api::read_coaches),
             Route::get("/games/requests", "games.reschedule", requests::read_mine),
             Route::get("/games/requests/sent", "games.read", handling::read_sent),
+            Route::post(
+                "/games/requests/send-to-coaches",
+                "games.handle",
+                coach_send::send,
+            ),
             Route::post(
                 "/games/requests/{id}/state",
                 "games.handle",

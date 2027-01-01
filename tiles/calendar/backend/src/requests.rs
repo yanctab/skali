@@ -413,6 +413,8 @@ pub(crate) struct Stored {
     pub(crate) answer: String,
     /// The time the handler suggests instead.
     pub(crate) offer: Option<Suggestion>,
+    /// The handler's last answer has gone to the coaches.
+    pub(crate) coaches_sent: bool,
 }
 
 fn stored(ctx: &Ctx, row: PgRow) -> Result<Stored, sqlx::Error> {
@@ -447,6 +449,7 @@ fn stored(ctx: &Ctx, row: PgRow) -> Result<Stored, sqlx::Error> {
         comment: row.try_get("comment")?,
         suggestions: Vec::new(),
         answer: row.try_get("answer")?,
+        coaches_sent: row.try_get("coaches_sent")?,
         offer: match row.try_get("offer_day")? {
             Some(date) => Some(Suggestion {
                 date,
@@ -554,6 +557,11 @@ pub async fn read_mine(ctx: Ctx) -> Response {
 /// Removes the requests of a user whose account is being deleted
 /// (ADR 0016).
 pub async fn forget(db: &mut PgConnection, user: UserId) -> DeletionResult {
+    sqlx::query("DELETE FROM calendar.request_told WHERE user_id = $1")
+        .bind(user)
+        .execute(&mut *db)
+        .await
+        .map_err(|error| error.to_string())?;
     sqlx::query("DELETE FROM calendar.request WHERE requester = $1")
         .bind(user)
         .execute(db)

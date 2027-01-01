@@ -53,6 +53,14 @@ struct Texts {
     link: &'static str,
     taken_back_subject: &'static str,
     taken_back: fn(&str) -> String,
+    answers_subject: fn(usize) -> String,
+    answers: &'static str,
+    accepted: &'static str,
+    in_progress: &'static str,
+    declined: &'static str,
+    agreed: &'static str,
+    new_suggestion: &'static str,
+    answers_link: &'static str,
 }
 
 const ENGLISH: Texts = Texts {
@@ -79,6 +87,17 @@ const ENGLISH: Texts = Texts {
     link: "The request is in the Game schedule:",
     taken_back_subject: "A request for a new game time is taken back",
     taken_back: |name| format!("{name} has taken back the request for a new time of this game."),
+    answers_subject: |games| match games {
+        1 => "Answers about new game times (1 game)".to_string(),
+        _ => format!("Answers about new game times ({games} games)"),
+    },
+    answers: "Answers to the requests for new game times.",
+    accepted: "Accepted",
+    in_progress: "In progress",
+    declined: "Declined",
+    agreed: "Agreed time",
+    new_suggestion: "New suggestion",
+    answers_link: "The requests are in the Game schedule:",
 };
 
 const SWEDISH: Texts = Texts {
@@ -107,6 +126,17 @@ const SWEDISH: Texts = Texts {
     taken_back: |name| {
         format!("{name} har tagit tillbaka sin begäran om ny tid för den här matchen.")
     },
+    answers_subject: |games| match games {
+        1 => "Svar om nya matchtider (1 match)".to_string(),
+        _ => format!("Svar om nya matchtider ({games} matcher)"),
+    },
+    answers: "Svar på begärandena om nya matchtider.",
+    accepted: "Godkänd",
+    in_progress: "Pågår",
+    declined: "Avböjd",
+    agreed: "Överenskommen tid",
+    new_suggestion: "Nytt förslag",
+    answers_link: "Begärandena finns i matchschemat:",
 };
 
 /// What a mail is written with.
@@ -168,24 +198,55 @@ impl Writer {
         )
     }
 
-    /// The team and the sides of a game, then when and where it is.
-    fn played(&self, game: &Listed) -> [String; 2] {
+    /// The team and the sides of a game.
+    fn named(&self, game: &Listed) -> String {
+        format!(
+            "{}: {}",
+            game.team,
+            title(&game.home, &game.away, &game.title)
+        )
+    }
+
+    /// A line that says when a game is, and where.
+    fn at(&self, label: &str, starts_at: DateTime<Tz>, game: &Listed) -> String {
         let venue = match game.venue.is_empty() {
             true => String::new(),
             false => format!(", {}", game.venue),
         };
+        format!("{label}: {}{venue}", self.start(starts_at, game.all_day))
+    }
+
+    /// The team and the sides of a game, then when and where it is.
+    fn played(&self, game: &Listed) -> [String; 2] {
         [
-            format!(
-                "{}: {}",
-                game.team,
-                title(&game.home, &game.away, &game.title)
-            ),
-            format!(
-                "{}: {}{venue}",
-                self.texts.now,
-                self.start(game.starts_at, game.all_day)
-            ),
+            self.named(game),
+            self.at(self.texts.now, game.starts_at, game),
         ]
+    }
+
+    /// The lines of one game and what is answered about it. A game that has
+    /// not moved to its agreed time yet says both.
+    fn answered(&self, of: &Answered) -> Vec<String> {
+        let game = of.game;
+        let mut lines = match of.agreed_at {
+            Some(agreed) => {
+                let mut lines = vec![self.named(game)];
+                if agreed != game.starts_at {
+                    lines.push(self.at(self.texts.now, game.starts_at, game));
+                }
+                lines.push(self.at(self.texts.agreed, agreed, game));
+                lines
+            }
+            None => Vec::from(self.played(game)),
+        };
+        if let Some(offer) = &of.offer {
+            let offer = self.suggestion(offer);
+            lines.push(format!("{}: {offer}", self.texts.new_suggestion));
+        }
+        if !of.comment.is_empty() {
+            lines.push(format!("{}: {}", self.texts.comment, of.comment));
+        }
+        lines
     }
 
     /// The lines of one game.
@@ -228,6 +289,45 @@ impl Writer {
         }
         lines
     }
+}
+
+/// What is answered about one game.
+pub struct Answered<'a> {
+    pub game: &'a Listed,
+    pub state: &'a str,
+    pub agreed_at: Option<DateTime<Tz>>,
+    pub offer: Option<Suggestion>,
+    /// The handler's.
+    pub comment: &'a str,
+}
+
+/// The subject and text of the mail that tells a coach or a requester what is
+/// answered about these games, the games grouped by state.
+pub fn answers(ctx: &Ctx, games: &[&Answered]) -> (String, String) {
+    let writer = Writer {
+        texts: ctx.language().pick(&ENGLISH, &SWEDISH),
+        language: names::in_force(ctx),
+    };
+    let texts = writer.texts;
+    let groups = [
+        ("accepted", texts.accepted),
+        ("in_progress", texts.in_progress),
+        ("declined", texts.declined),
+    ];
+    let mut parts = vec![texts.answers.to_string()];
+    for (state, heading) in groups {
+        let of_state: Vec<String> = games
+            .iter()
+            .filter(|game| game.state == state)
+            .map(|game| writer.answered(game).join("\n"))
+            .collect();
+        if !of_state.is_empty() {
+            parts.push(heading.to_string());
+            parts.extend(of_state);
+        }
+    }
+    parts.push(format!("{}\n{}", texts.answers_link, ctx.page_url(PAGE)));
+    ((texts.answers_subject)(games.len()), parts.join("\n\n"))
 }
 
 /// A game is called by its sides, else by its title.

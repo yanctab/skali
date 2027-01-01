@@ -78,7 +78,7 @@ user and group that held a grant of `calendar-admin` then, so that they keep the
 | `calendar.team.read` | read the events of given teams with the club events, and the seasons and team names | public | `team-calendar` |
 | `calendar.games.read` | read the matches and cups, and their seasons and team names | public | `games` |
 | `calendar.games.reschedule` | ask for a new time of a game: keep drafts and check suggestions. The caller must also be linked to a coach of one of the game's teams, hold `calendar.games.handle`, or be an admin ([asking for a new time](#asking-for-a-new-time)) | logged in | `games` |
-| `calendar.games.handle` | see every sent request, answer it, ask for any game, and be picked to receive the requests | logged in | `games-handle` |
+| `calendar.games.handle` | see every sent request, answer it, send the answers to the coaches, ask for any game, and be picked to receive the requests | logged in | `games-handle` |
 | `calendar.edit` | add, edit and delete manual events, and mark an event that [may be a game](#may-be-a-game) or take the mark back | logged in | `calendar-edit` |
 | `calendar.sync` | list the sources and sync them | logged in | `calendar-sync` |
 | `calendar.runs.read` | read a source's settings without the calendar address, and its run log | logged in | `calendar-sync` |
@@ -146,7 +146,8 @@ Schema `calendar`:
 | `post_mail_recipient` | `id`, `address` (unique ignoring case), `created_at`; at most 50. Plain addresses, not skali users: deleting an account does not touch the list |
 | `post_mail_held` | those told when the weekly mail is held: `id`, `address` (unique ignoring case), `created_at`; at most 50, with the rules of `post_mail_recipient` |
 | `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend; no new row is false: such rows are of sends to one address by an earlier version), `result` (see [the weekly mail](#the-weekly-mail); empty while under way or when interrupted), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `sent_by` (the id of the user who sent it to everyone by hand; empty for the weekly mail), `held_game`, `held_game_at` and `held_side` (of a held weekend whose name is too wide: the game's teams, when it starts in local time, which the page names it by in the language in force, and the side; `reason` then holds the picture's [`picture_refused`](#post-picture)), `held_told` (whether the telling mail went out), `at` |
-| `request` | `id`, `state` (`draft`, `requested`, `in_progress`, `accepted` or `declined`), `requester` (the user's id), `event_id`, a copy of the game as it was asked for (`uid`, `origin`, `team`, `title`, `home`, `away`, `series`, `starts_at`, `ends_at`, `gathers_at`, `all_day`, `venue`), `agreed_at` (of an accepted one), `comment`, `answer` (the handler's comment), `offer_day`, `offer_earliest`, `offer_latest` (the handler's new suggestion), `created_at` |
+| `request` | `id`, `state` (`draft`, `requested`, `in_progress`, `accepted` or `declined`), `requester` (the user's id), `event_id`, a copy of the game as it was asked for (`uid`, `origin`, `team`, `title`, `home`, `away`, `series`, `starts_at`, `ends_at`, `gathers_at`, `all_day`, `venue`), `agreed_at` (of an accepted one), `comment`, `answer` (the handler's comment), `offer_day`, `offer_earliest`, `offer_latest` (the handler's new suggestion), `coaches_sent` (the handler's last answer is [sent to the coaches](#send-to-coaches)), `created_at` |
+| `request_told` | who has got the handler's last answer to a request: `request_id`, `user_id` |
 | `request_suggestion` | the suggestions of a request: `request_id`, `position`, `day`, `earliest`, `latest` |
 | `game_changes` | at most one row (`id` is 1): `responsible` (the id of the user the requests are mailed to, or empty) and `margin` (the minutes of [tight](#clashes): a whole number from 0 to 120, both included, where 0 means that no game is Tight by its times; 30 until set. One stored above 120, from when the range was 0 to 240, is read and used as 120) |
 | `team_pair` | the pairs chosen by hand: `team` (a team of the calendar) and `team_id` (its id in `teams`, with no key to it) |
@@ -651,10 +652,29 @@ where no mail can be sent, and the page then says so.
 
 | Route | Permission | Answers |
 |---|---|---|
-| `GET /games/requests/sent` | `calendar.games.read` | `200 {"requests", "handles"}`: each `{"id", "game", "games", "state", "agreed_at", "details"}`, `games` being the ids of the game's entries; `details`, with `{"mine", "requester", "suggestions", "comment", "answer", "offer"}`, only for who follows it. `handles` is whether the caller answers requests |
+| `GET /games/requests/sent` | `calendar.games.read` | `200 {"requests", "handles"}`: each `{"id", "game", "games", "state", "agreed_at", "to_send", "details"}`, `to_send` being `true`, and only there, for the handler of a request that is [to send to the coaches](#send-to-coaches), `games` being the ids of the game's entries; `details`, with `{"mine", "requester", "suggestions", "comment", "answer", "offer"}`, only for who follows it. `handles` is whether the caller answers requests |
 | `POST /games/requests/{id}/state` with `{"state", "comment"}` | `calendar.games.handle` | `204`. `state` is `in_progress`, `accepted` with `starts_at` as `2027-08-16T18:00`, or `declined` with an optional `suggestion`. `404 {"reason": "request_unknown"}`, `409 {"reason": "request_closed"}`, `400` with `time_invalid`, `date_past`, `window_invalid`, `comment_too_long` or `suggestions_invalid` |
 | `POST /games/requests/{id}/check` with `{"starts_at"}` | `calendar.games.handle` | `200 {"verdict"}`, as of a suggestion |
+| `POST /games/requests/send-to-coaches` with `{"requests"}`, their ids | `calendar.games.handle` | `200 {"mailed", "without_mail"}`: how many got mail, and who got none, each `{"name", "why"}` with `why` `no_user`, `no_address` or `failed`. `409 {"reason": "request_unchanged"}` when a request is not one to send, and `502 {"reason": "mail_failed"}` when no mail could be sent at all |
 | `POST /games/requests/{id}/take-back` with `{}` | `calendar.games.reschedule` | `200 {"mailed"}`; `404 {"reason": "request_unknown"}` for another user's, `409 {"reason": "request_closed"}` for an accepted or declined one |
+
+#### Send to coaches
+
+Under the drafts on the Game schedule, the handler gets **Send to coaches**: a tick for each request
+that is In progress, Accepted or Declined and answered since it was last sent. A change to the game
+in the calendar alone does not make it one to send. Once its game is played, a request is no longer
+one to send, also when it was never sent. Each person gets one mail with all their ticked
+games, grouped by state, each with the handler's comment and any new suggestion: the coaches of the
+teams of the games (own links do not count) who have a user with an address, and the requester. The
+mail's Reply-To is the handler's address, and it is in the language in force.
+
+The page says how many got mail and lists who got none, and why: a coach with no user, a user with no
+address, or a mail that failed. A request whose every mail went out is no longer one to send, until
+the handler answers it again. One with a failed mail stays, and sending it again mails only those who
+have not got it. A coach without a user or an address does not keep it.
+
+The audit log has `calendar.request.sent_to_coaches`, with the request ids, the ids of the users
+mailed, their number and the number who got none.
 
 The audit log has `calendar.request.state_set`, with the request's id and state, and
 `calendar.request.taken_back`, with its id. No comment is logged.

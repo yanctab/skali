@@ -732,4 +732,22 @@ export const sv: typeof en = {
     `att ${tight ? "det snäva" : "krocken"} med ${game} lades åt sidan`,
   setAsideFailed: "Krocken kunde inte läggas åt sidan. Försök igen.",
   undoAsideFailed: "Krocken kunde inte tas tillbaka. Försök igen.",
+  // Send to coaches
+  sendToCoaches: "Skicka till tränarna",
+  sendToCoachesHint:
+    "Kryssa för de besvarade matcherna. Varje tränare och den som begärt får ett mejl med sina matcher.",
+  nothingTicked: "Kryssa för en match först.",
+  sentToCoaches: (count: number) =>
+    count === 1 ? "Mejl skickat till 1 person." : `Mejl skickat till ${count} personer.`,
+  gotNoMail: "Fick inget mejl",
+  whyNoUser: (name: string) => `${name}: ingen användare`,
+  whyNoAddress: (name: string) => `${name}: ingen e-postadress`,
+  whyFailed: (name: string) => `${name}: mejlet kunde inte skickas`,
+  someMailsFailed:
+    "En match med ett misslyckat mejl ligger kvar i listan. Kryssa för den och tryck på Skicka till tränarna igen: bara de som saknar mejlet får det.",
+  coachesMailFailed: "Inget skickades. Kontrollera att e-posten är inställd och försök igen.",
+  coachesUnchanged:
+    "Inget skickades: en förkryssad match har ändrats. Titta på listan och skicka igen.",
+  coachesSendFailed:
+    "Det gick inte att skicka till tränarna. Ladda om sidan för att se vad som skickades.",
 };

@@ -187,6 +187,8 @@ export interface SentRequest {
   games: number[];
   state: "requested" | "in_progress" | "accepted" | "declined";
   agreed_at: string | null;
+  /** Of the handler: answered since it was last sent to the coaches. */
+  to_send?: boolean;
   details?: RequestDetails;
 }
 
@@ -327,6 +329,21 @@ export async function takeBack(
 ): Promise<boolean> {
   const path = `/games/requests/${id}/take-back`;
   return (await client.postModule<{ mailed: boolean }>(moduleId, path, {})).mailed;
+}
+
+/** What came of Send to coaches: how many got mail, and who got none. */
+export interface SentToCoaches {
+  mailed: number;
+  without_mail: { name: string; why: "no_user" | "no_address" | "failed" }[];
+}
+
+export function sendToCoaches(
+  client: TilePageProps["client"],
+  moduleId: string,
+  requests: number[],
+): Promise<SentToCoaches> {
+  const path = "/games/requests/send-to-coaches";
+  return client.postModule<SentToCoaches>(moduleId, path, { requests });
 }
 
 /** Reads the sent requests where `wanted`, and again after each `changed`. */

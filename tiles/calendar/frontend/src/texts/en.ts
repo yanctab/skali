@@ -720,4 +720,20 @@ export const en = {
     `setting aside the ${mark} with ${game}`,
   setAsideFailed: "The clash could not be set aside. Try again.",
   undoAsideFailed: "The clash could not be brought back. Try again.",
+  // Send to coaches
+  sendToCoaches: "Send to coaches",
+  sendToCoachesHint:
+    "Tick the answered games. Each coach and requester gets one mail with their games.",
+  nothingTicked: "Tick a game first.",
+  sentToCoaches: (count: number) =>
+    count === 1 ? "Mail sent to 1 person." : `Mail sent to ${count} people.`,
+  gotNoMail: "Got no mail",
+  whyNoUser: (name: string) => `${name}: no user`,
+  whyNoAddress: (name: string) => `${name}: no email address`,
+  whyFailed: (name: string) => `${name}: the mail failed`,
+  someMailsFailed:
+    "A game with a failed mail stays in the list. Tick it and press Send to coaches again: only those without the mail get it.",
+  coachesMailFailed: "Nothing was sent. Check that mail is set up, and try again.",
+  coachesUnchanged: "Nothing was sent: a ticked game has changed. Look at the list and send again.",
+  coachesSendFailed: "Send to coaches failed. Reload the page to see what was sent.",
 };
