@@ -1393,6 +1393,8 @@ skali/scripts/selftest-db-restore.sh || failed=$((failed + 1))
 skali/scripts/selftest-up.sh || failed=$((failed + 1))
 # just db-sweep, among stand-ins for psql and Docker
 skali/scripts/selftest-db-sweep.sh || failed=$((failed + 1))
+# the boundary check's word lists, in a temporary repo with a worktree
+skali/scripts/selftest-boundary.sh || failed=$((failed + 1))
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."

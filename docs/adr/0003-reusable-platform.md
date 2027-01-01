@@ -139,8 +139,10 @@ docs/
 - Nothing in the skali repo may mention a specific project: no names, domains, addresses,
   colours or texts. CI checks this with a simple search for project-specific words.
   The words to search for are themselves customer names, so the list is not in the repo: it
-  comes from a CI secret (`SKALI_BOUNDARY_WORDS`) or a local untracked file
-  (`.boundary-words`). Without a list the check is skipped and says so.
+  comes from a CI secret (`SKALI_BOUNDARY_WORDS`) or, locally, from the user's list
+  `~/.config/skali/boundary-words` (or under `XDG_CONFIG_HOME`), which every clone and worktree
+  reads. A checkout's untracked file `.boundary-words` is a second source. Without a list the
+  check is skipped and says so.
 - **This includes the documentation** (decided 2026-12-20). The ADRs and `vision.md` belong to
   the skali repo and use neutral examples (a club, `club-prod`, `admin@example.org`, a "match
   calendar" tile). Everything about one customer (its decisions, inventories, tile specs, names)

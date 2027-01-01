@@ -3,22 +3,27 @@
 #
 # The words to look for are themselves customer names, so they are not in
 # the repo. They come from SKALI_BOUNDARY_WORDS (comma separated; a CI
-# secret) or from the untracked file .boundary-words (one per line).
-# Without either, the check is skipped and says so.
+# secret), from the user's list, ~/.config/skali/boundary-words (or under
+# XDG_CONFIG_HOME), which every clone and worktree reads, and from the
+# checkout's untracked file .boundary-words: all together, one word per line
+# in the files. With none of them, the check is skipped and says so.
 source "$(dirname "$0")/lib.sh"
 
 words=()
 if [[ -n "${SKALI_BOUNDARY_WORDS:-}" ]]; then
     IFS=',' read -r -a words <<< "$SKALI_BOUNDARY_WORDS"
 fi
-if [[ -f "$REPO_DIR/.boundary-words" ]]; then
-    while IFS= read -r word; do
+user_list="${XDG_CONFIG_HOME:-$HOME/.config}/skali/boundary-words"
+for list in "$user_list" "$REPO_DIR/.boundary-words"; do
+    [[ -f "$list" ]] || continue
+    # the last line counts also without a newline
+    while IFS= read -r word || [[ -n "$word" ]]; do
         [[ -n "$word" && "$word" != \#* ]] && words+=("$word")
-    done < "$REPO_DIR/.boundary-words"
-fi
+    done < "$list"
+done
 
 if [[ ${#words[@]} -eq 0 ]]; then
-    echo "boundary check skipped: no words given (SKALI_BOUNDARY_WORDS or .boundary-words)"
+    echo "boundary check skipped: no words given (SKALI_BOUNDARY_WORDS, $user_list or .boundary-words)"
     exit 0
 fi
 
