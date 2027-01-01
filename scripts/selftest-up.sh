@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# Tests `just up`, `just down` and `just ready` with a copy of skali in a
+# temporary repo. docker, pg_isready, k3d and sleep are stand-ins (system
+# boundaries), so the machine's own Docker and database are never touched.
+# Part of `just selftest`.
+set -euo pipefail
+
+skali="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "$tmp"' EXIT
+unset SKALI_DIR REPO_DIR INVOCATION_DIR SKALI_DATABASE_URL
+failed=0
+
+check() { # check <name> <command...>
+    local name="$1"
+    shift
+    if "$@" > "$tmp/output" 2>&1; then
+        echo "ok   selftest: $name"
+    else
+        echo "FAIL selftest: $name"
+        sed 's/^/     /' "$tmp/output"
+        failed=$((failed + 1))
+    fi
+}
+
+repo="$tmp/repo" state="$tmp/state"
+mkdir -p "$repo" "$tmp/bin"
+cp -r "$skali/scripts" "$skali/skali.just" "$repo/"
+printf "import 'skali.just'\n" > "$repo/justfile"
+
+# The container skali-postgres is files in $STATE: `container` while it exists,
+# `running` while it runs. `starting` holds how often pg_isready still fails
+cat > "$tmp/bin/docker" << 'STUB'
+#!/usr/bin/env bash
+echo "docker $*" >> "$STATE/calls"
+[[ ! -e "$STATE/docker-down" ]] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+case "$1" in
+    ps)
+        file=running
+        [[ "$2" != -aq ]] || file=container
+        [[ ! -e "$STATE/$file" ]] || echo abc123
+        ;;
+    run | start)
+        [[ ! -e "$STATE/port-taken" ]] || {
+            printf 'docker: Error response from daemon: port is already allocated\n\nRun docker help\n' >&2
+            exit 125
+        }
+        touch "$STATE/container" "$STATE/running"
+        ;;
+    stop) rm -f "$STATE/running" ;;
+    rm) rm -f "$STATE/container" ;;
+    exec)
+        [[ -e "$STATE/running" ]] || exit 1
+        left="$(cat "$STATE/starting" 2> /dev/null || echo 0)"
+        [[ "$left" == 0 ]] || { echo $((left - 1)) > "$STATE/starting"; exit 2; }
+        ;;
+esac
+STUB
+# a configured database: reachable unless $STATE/url-down exists
+cat > "$tmp/bin/pg_isready" << 'STUB'
+#!/usr/bin/env bash
+[[ "$*" == "-q -d postgres://ann@db.club.example/skali" && ! -e "$STATE/url-down" ]]
+STUB
+cat > "$tmp/bin/k3d" << 'STUB'
+#!/usr/bin/env bash
+echo "k3d $*" >> "$STATE/calls"
+exit 1
+STUB
+printf '#!/usr/bin/env bash\n' > "$tmp/bin/sleep"
+chmod +x "$tmp/bin"/*
+
+fresh() { # a machine where Docker runs and there is no container
+    rm -rf "$state"
+    mkdir -p "$state"
+    : > "$state/calls"
+}
+
+run() { # run <recipe>, in the temporary repo, among the stand-ins
+    env -C "$repo" STATE="$state" PATH="$tmp/bin:$PATH" just "$1"
+}
+
+# gives <exit status> <recipe> <line...>: the recipe exits so and prints these lines
+gives() {
+    local status="$1" recipe="$2" got=0 out
+    shift 2
+    out="$(run "$recipe" 2>&1)" || got=$?
+    [[ "$got" == "$status" ]] || { echo "exit $got, expected $status:"; echo "$out"; return 1; }
+    diff <(printf '%s\n' "$@") <(echo "$out")
+}
+
+up_starts_postgres() {
+    fresh
+    echo 2 > "$state/starting"
+    gives 0 up "docker: already up" "postgres: started" &&
+        [[ -e "$state/running" && "$(cat "$state/starting")" == 0 ]]
+}
+check "up starts Postgres, waits for it and prints a line per piece" up_starts_postgres
+
+up_twice() {
+    fresh
+    run up > /dev/null 2>&1 || return 1
+    : > "$state/calls"
+    gives 0 up "docker: already up" "postgres: already up" &&
+        ! grep -E '^docker (run|start|stop|rm) ' "$state/calls"
+}
+check "up a second time changes nothing and reports each piece as already up" up_twice
+
+up_starts_stopped_container() {
+    fresh
+    touch "$state/container"
+    gives 0 up "docker: already up" "postgres: started" && grep -q '^docker start ' "$state/calls"
+}
+check "up starts a stopped container" up_starts_stopped_container
+
+no_docker="docker: missing: Docker does not answer: start it (sudo systemctl start docker); if it runs, 'just setup' puts you in the docker group"
+no_postgres="postgres: missing: it needs Docker, or SKALI_DATABASE_URL set to a database"
+
+up_without_docker() {
+    fresh
+    touch "$state/docker-down"
+    gives 1 up "$no_docker" "$no_postgres"
+}
+check "up without Docker says how to fix it and fails" up_without_docker
+
+url=postgres://ann@db.club.example/skali
+
+up_with_url() {
+    fresh
+    SKALI_DATABASE_URL=$url gives 0 up "docker: already up" "postgres: already up (SKALI_DATABASE_URL)" &&
+        [[ ! -e "$state/container" ]]
+}
+check "up counts a reachable SKALI_DATABASE_URL as the database" up_with_url
+
+url_down="postgres: missing: the database at SKALI_DATABASE_URL does not accept connections: start it, or unset SKALI_DATABASE_URL to use the local one"
+
+up_with_unreachable_url() {
+    fresh
+    touch "$state/url-down"
+    SKALI_DATABASE_URL=$url gives 1 up "docker: already up" "$url_down" && [[ ! -e "$state/container" ]]
+}
+check "up fails when the database at SKALI_DATABASE_URL does not accept connections" up_with_unreachable_url
+
+up_never_ready() {
+    fresh
+    echo 1000 > "$state/starting"
+    gives 1 up "docker: already up" \
+        "postgres: missing: Postgres does not accept connections after 30 seconds: see 'docker logs skali-postgres'"
+}
+check "up fails when Postgres does not accept connections in time" up_never_ready
+
+up_cannot_start() {
+    fresh
+    touch "$state/port-taken"
+    gives 1 up "docker: already up" \
+        "postgres: missing: docker: Error response from daemon: port is already allocated (run 'just db-up' to see all of it)"
+}
+check "up says on one line why Postgres could not be started" up_cannot_start
+
+ready_when_ready() {
+    fresh
+    run up > /dev/null 2>&1 || return 1
+    [[ -z "$(run ready 2>&1)" ]] && run ready && ! grep '^k3d ' "$state/calls"
+}
+check "ready is silent when Docker and the database are ready, and leaves the cluster out" ready_when_ready
+
+ready_without_postgres() {
+    fresh
+    gives 1 ready "postgres: missing: the local Postgres does not run or does not accept connections: run 'just up'" &&
+        ! grep -E '^docker (run|start) ' "$state/calls"
+}
+check "ready names the missing database and starts nothing" ready_without_postgres
+
+ready_without_docker() {
+    fresh
+    touch "$state/docker-down"
+    gives 1 ready "$no_docker" "$no_postgres"
+}
+check "ready prints a line per missing piece" ready_without_docker
+
+ready_with_url() {
+    fresh
+    SKALI_DATABASE_URL=$url run ready || return 1
+    touch "$state/url-down"
+    SKALI_DATABASE_URL=$url gives 1 ready "$url_down"
+}
+check "ready takes SKALI_DATABASE_URL in place of the local Postgres" ready_with_url
+
+down_stops() {
+    fresh
+    run up > /dev/null 2>&1 || return 1
+    gives 0 down "Postgres is down." && [[ ! -e "$state/running" ]]
+}
+check "down stops what up started" down_stops
+
+down_when_down() {
+    fresh
+    gives 0 down "Postgres is down." || return 1
+    touch "$state/docker-down"
+    gives 0 down "Docker does not answer: nothing was stopped."
+}
+check "down is harmless when everything is down already" down_when_down
+
+if [[ $failed -ne 0 ]]; then
+    echo "$failed selftest check(s) failed."
+    exit 1
+fi

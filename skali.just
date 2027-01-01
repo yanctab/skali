@@ -91,6 +91,21 @@ clean:
 clean-worktrees *flags:
     @"{{ skali_dir }}/scripts/clean-worktrees.sh" {{ flags }}
 
+# make the machine ready for the checks: Docker and the database
+[no-exit-message]
+up:
+    @"{{ skali_dir }}/scripts/up.sh" up
+
+# stop what `just up` started: the local Postgres, as db-down does
+[no-exit-message]
+down:
+    @"{{ skali_dir }}/scripts/up.sh" down
+
+# check that Docker and the database are ready, without starting anything
+[no-exit-message]
+ready:
+    @"{{ skali_dir }}/scripts/up.sh" ready
+
 # start a local Postgres for development and tests
 [no-exit-message]
 db-up:

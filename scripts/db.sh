@@ -21,10 +21,16 @@ case "${1:-}" in
                 -p "127.0.0.1:$SKALI_DB_PORT:5432" \
                 "postgres:$SKALI_POSTGRES_MAJOR" > /dev/null
         fi
+        # over TCP, which Postgres does not open while it sets itself up
+        ready=false
         for _ in $(seq 1 30); do
-            docker exec "$SKALI_DB_CONTAINER" pg_isready -U postgres -q && break
+            if docker exec "$SKALI_DB_CONTAINER" pg_isready -h 127.0.0.1 -U postgres -q 2> /dev/null; then
+                ready=true
+                break
+            fi
             sleep 1
         done
+        $ready || die "Postgres does not accept connections after 30 seconds: see 'docker logs $SKALI_DB_CONTAINER'"
         echo "Postgres $SKALI_POSTGRES_MAJOR is up. To use it:"
         echo "SKALI_DATABASE_URL=$SKALI_DB_LOCAL_URL"
         ;;

@@ -154,6 +154,16 @@ installs the checker with `skali/scripts/zizmor-install.sh` before it lints.
 
 ```
 just setup            install tools, the git hooks and the Claude Code plugins
+just up               make the machine ready for the checks: check that Docker runs, start the
+                      local Postgres when it is not running and wait until it accepts
+                      connections; prints a line for each, already up, started or missing with
+                      how to fix it, and fails when one is missing. With SKALI_DATABASE_URL set,
+                      that database is used instead of the local one
+just ready            the same check without starting anything: silent when Docker and the
+                      database are ready, else a line per missing piece and it fails; the
+                      local cluster is not looked at
+just down             stop what `just up` started: it runs `just db-down`, which removes the
+                      local Postgres container and with it its databases
 just build demo       build the demo variant: the program and the frontend, with a type
                       check of the panel app and of each tile's pages
 just dev demo         build, start the local database, migrate it and serve: open
