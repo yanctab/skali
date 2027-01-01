@@ -509,6 +509,12 @@ test("Send request waits with the focus, which then goes to what was sent", asyn
 
   const sent = { requests: 1, to: "Someone" };
   const sending = await hold(page, "**/api/modules/calendar/games/requests/send", "POST", sent);
+  // The drafts can show before the saved filter is read, and until then the page
+  // is inert: a key pressed then goes nowhere
+  await expect(async () => {
+    await button.focus();
+    await expect(button).toBeFocused({ timeout: 100 });
+  }).toPass();
   await button.press("Enter");
   await expect.poll(sending.writes).toBe(1);
   await waitsWithFocus(page, "Send request");
