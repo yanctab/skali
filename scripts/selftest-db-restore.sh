@@ -111,9 +111,10 @@ case "$*" in
         [[ ! -e "$STATE/one-backup" ]] || { echo '{"backups_list": [{"status": "DONE",
             "backup_id": "20261220T030000", "end_time_iso": "2026-12-20T03:00:05.896969+00:00"}]}'; exit 0; }
         echo '{"backups_list": [
-            {"status": "DONE", "end_time_iso": "2026-12-20T03:00:05.896969+00:00"},
+            {"status": "DONE", "backup_id": "20261220T030000",
+                "end_time_iso": "2026-12-20T03:00:05.896969+00:00"},
             {"status": "FAILED", "end_time_iso": null},
-            {"status": "DONE", "end_time_iso": "2026-12-27T03:00:05+00:00"}]}'
+            {"status": "DONE", "backup_id": "20261227T030000", "end_time_iso": "2026-12-27T03:00:05+00:00"}]}'
         ;;
     *python3*)
         [[ ! -e "$STATE/one-backup" ]] || { cat "$STATE/one-backup"; exit 0; }
@@ -152,7 +153,9 @@ case "${words[0]}" in
         [[ -e "$STATE/$kind-$name" ]] || exit 0
         case "$all" in
             *conditions*)
-                [[ ! -e "$STATE/fail-recovery" ]] || { echo ";Cluster is unrecoverable and needs manual intervention"; exit 0; }
+                [[ ! -e "$STATE/fail-recovery" ]] &&
+                    ! { [[ -e "$STATE/no-later-change" ]] && grep -q targetTime "$STATE/recovery-$name"; } ||
+                    { echo ";Cluster is unrecoverable and needs manual intervention"; exit 0; }
                 echo "True;Cluster in healthy state"
                 ;;
             *secretKeyRef*) cat "$STATE/$kind-$name" ;;
@@ -165,7 +168,9 @@ case "${words[0]}" in
         number="$(($(ls "$STATE" | grep -c '^applied-') + 1))"
         printf '%s\n' "$manifest" > "$STATE/applied-$number"
         if grep -q '^kind: Cluster$' <<< "$manifest"; then
-            touch "$STATE/cluster-$(sed -n 's/^  name: //p' <<< "$manifest" | head -n 1)"
+            name="$(sed -n 's/^  name: //p' <<< "$manifest" | head -n 1)"
+            touch "$STATE/cluster-$name"
+            printf '%s\n' "$manifest" > "$STATE/recovery-$name"
         fi
         ;;
     annotate) echo "${words[*]:2}" >> "$STATE/annotated-${words[1]##*/}" ;;
@@ -182,7 +187,14 @@ case "${words[0]}" in
     logs)
         # the attempt that failed is the one before: CloudNativePG tries again
         if [[ "$all" == *"--previous "* || "$all" == *--previous ]]; then
-            echo '{"record":{"error_severity":"FATAL","message":"recovery ended before configured recovery target was reached"}}'
+            if [[ -e "$STATE/no-later-change" ]]; then
+                changed="$(cat "$STATE/no-later-change")"
+                [[ -z "$changed" ]] ||
+                    echo '{"record":{"error_severity":"LOG","message":"last completed transaction was at log time '"$changed"'"}}'
+                echo '{"record":{"error_severity":"FATAL","message":"recovery ended before configured recovery target was reached"}}'
+            else
+                echo '{"record":{"error_severity":"FATAL","message":"could not locate a valid checkpoint record"}}'
+            fi
         fi
         for line in $(seq 30); do echo '{"level":"info","msg":"starting up"}'; done
         ;;
@@ -298,7 +310,8 @@ refuses_a_time_not_covered() {
         running
         ! db restore demo-production --to "$time" || { said; return 1; }
         says_all "from 2026-12-20T03:00:06Z to at most 2026-12-28T12:00:00Z (UTC)" \
-            "the last change in it can be earlier" && nothing_applied || return 1
+            "the last change in it can be earlier" "the database holds the data as of that change" &&
+            ! grep -qF "cannot be restored to" "$tmp/said" && nothing_applied || return 1
     done
 }
 check "db-restore refuses a time that the backups do not cover, and says which they cover" refuses_a_time_not_covered
@@ -362,6 +375,64 @@ restores_to_a_time_with_a_later_log() {
 }
 check "db-restore restores one backup with a later log to the time asked for" restores_to_a_time_with_a_later_log
 
+# Postgres writes its log also when nothing changes. It then finds no change to
+# stop at after the time, and the log is replayed from the same backup to its end
+# instead: recovers_to_the_end <backup id>
+recovers_to_the_end() {
+    local made
+    made="$(clusters_applied | sed -n 2p)"
+    [[ -n "$made" ]] && grep -q "backupID: \"$1\"" "$made" &&
+        ! grep -qE 'targetTime|targetImmediate' "$made" || { said; cat ${made:+"$made"}; return 1; }
+    # the one that failed is removed
+    [[ "$(ls "$state" | grep -c '^cluster-')" == 2 ]] || { ls "$state"; return 1; }
+}
+restores_without_a_change_after_the_backup() {
+    one_backup 2026-12-28T12:00:00+00:00
+    touch "$state/no-later-change"
+    restore || { said; return 1; }
+    recovers_to_the_end 20261220T030000
+}
+check "db-restore restores what the backup held when the log after it has no change" \
+    restores_without_a_change_after_the_backup
+
+# the newest backup from before the time: older ones may be removed by then
+restores_to_the_last_change() {
+    local time backup
+    while read -r time backup; do
+        running
+        echo "2026-12-20 09:15:00.512345+00" > "$state/no-later-change"
+        db restore demo-production --to "$time" || { said; return 1; }
+        recovers_to_the_end "$backup" || return 1
+    done << 'TIMES'
+2026-12-28T10:00:00Z 20261227T030000
+2026-12-27T03:00:05Z 20261220T030000
+TIMES
+}
+check "db-restore restores up to the last change for a time after it, from the last backup before the time" \
+    restores_to_the_last_change
+
+says_what_it_holds_then() {
+    running
+    echo "2026-12-28 09:15:00.512345+00" > "$state/no-later-change"
+    restore || { said; return 1; }
+    says_all "restored to 2026-12-28T10:00:00Z (UTC)" \
+        "it holds the data as of 2026-12-28T09:15:00Z (UTC), where the last transaction in the log ended" ||
+        return 1
+    # without one after the backup, what the backup held
+    one_backup 2026-12-28T12:00:00+00:00
+    touch "$state/no-later-change"
+    restore || { said; return 1; }
+    says_all "it holds the data as of 2026-12-20T03:00:05Z (UTC), where its base backup ended"
+}
+check "db-restore says which moment the database holds when the log ends before the time" says_what_it_holds_then
+
+says_no_earlier_moment_otherwise() {
+    running
+    restore || { said; return 1; }
+    ! grep -qF "it holds the data as of" "$tmp/said" || { said; return 1; }
+}
+check "db-restore names no other moment when Postgres reaches the time" says_no_earlier_moment_otherwise
+
 works_when_the_database_is_gone() {
     gone
     restore || { said; return 1; }
@@ -387,7 +458,7 @@ removes_a_failed_one() {
     running
     touch "$state/fail-recovery"
     ! restore || { said; return 1; }
-    says_all "recovery ended before configured recovery target" "from 2026-12-20T03:00:06Z to at most" \
+    says_all "could not locate a valid checkpoint record" "from 2026-12-20T03:00:06Z to at most" \
         "the last change in it can be earlier" &&
         [[ "$(ls "$state" | grep '^cluster-')" == cluster-database ]] || { ls "$state"; return 1; }
 }

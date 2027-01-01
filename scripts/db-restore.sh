@@ -101,7 +101,8 @@ require_storage() {
 
 utc() { date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ; }
 
-# covered <database>: sets `first` and `last`, the times its backups cover. A
+# covered <database>: sets `first` and `last`, the times its backups cover, and
+# `listed`, the storage's list of them. A
 # restore needs a whole backup from before the time, and the log up to it. With
 # one backup and no log written since, only the moment it ended can be restored:
 # `first` and `last` are both that, and `only` is the backup's id, else empty.
@@ -109,7 +110,7 @@ utc() { date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ; }
 # change was made, so the last change can be earlier, which the storage does
 # not tell
 covered() {
-    local listed ends written
+    local ends written
     require_storage
     listed="$(in_storage barman-cloud-backup-list --cloud-provider aws-s3 --endpoint-url "$storage" --format json \
         "s3://$bucket/$namespace" "$1")" || die "the backup storage could not be asked, see above"
@@ -129,13 +130,30 @@ covered() {
     only="$(jq -r '.backups_list[] | select(.status == "DONE") | .backup_id' <<< "$listed")"
 }
 
+# backup_before <time>: the id of the last backup in `listed` that had ended
+# before the time, the one that a restore to it starts from, and when it ended
+backup_before() {
+    local end id to
+    to="$(date -u -d "$1" +%s)"
+    jq -r '.backups_list[] | select(.status == "DONE") | "\(.end_time_iso) \(.backup_id)"' <<< "$listed" |
+        while read -r end id; do echo "$(date -u -d "$end" +%s) $id $end"; done |
+        sort -n | awk -v to="$to" '$1 < to { found = $2 " " $3 } END { print found }'
+}
+
+# last_change <log>: when the last transaction that Postgres replayed had ended,
+# if it replayed any
+last_change() {
+    sed -nE 's/.*"message":"last completed transaction was at log time ([^"]*)".*/\1/p' <<< "$1" | sort | tail -n 1
+}
+
 # query <pod> <sql>: rows with spaces between
 query() {
     k exec "$1" -c postgres -- psql -d skali -qXtA -F ' ' -v ON_ERROR_STOP=1 -c "$2"
 }
 
 # restored <database>: waits until it is ready. Ends at once when CloudNativePG
-# gives up on it, as when the time lies after the last change in the log
+# gives up on it, as when the time lies after the last change in the log, and the
+# restore is made again without a time
 restored() {
     local state end=$((SECONDS + 900))
     while ((SECONDS < end)); do
@@ -150,22 +168,45 @@ restored() {
     return 1
 }
 
-# why_not <database>: what Postgres said when it gave up, else the end of the
-# log. CloudNativePG tries again, so the attempt that failed can be the one before
-why_not() {
-    local log="" said previous
+# logs_of <database>: what its pods have logged. CloudNativePG tries again, so
+# the attempt that failed can be the one before
+logs_of() {
+    local previous
     for previous in --previous --previous=false; do
-        log+="$(k logs -l "cnpg.io/cluster=$1" --all-containers --ignore-errors --tail=-1 --prefix \
-            "$previous" 2> /dev/null)"$'\n' || true
+        k logs -l "cnpg.io/cluster=$1" --all-containers --ignore-errors --tail=-1 --prefix \
+            "$previous" 2> /dev/null || true
+        echo
     done
+}
+
+# why_not <log>: what Postgres said when it gave up, else the end of the log
+why_not() {
+    local log="$1" said
     said="$(sed -nE 's/.*"error_severity":"(FATAL|PANIC)".*"message":"([^"]*)".*/\1: \2/p' <<< "$log" | sort -u)"
     [[ -n "$said" ]] || said="$(grep . <<< "$log" | tail -n 20)"
     printf '%s\n' "$said"
 }
 
-# report <database> <time>: what the restored database holds
+# recover <values...>: makes a new database from the backups of $from, with a
+# name of its own, which `name` is set to. When that does not work, it is removed
+# again, and `log` is set to what it logged
+recover() {
+    local manifest
+    name="database-$(date -u +%Y%m%d%H%M%S)"
+    manifest="$(render database.yaml --set "database.name=$name" --set "database.restore.from=$from" \
+        --set-string "database.restore.targetTime=$target" "$@")" || exit 1
+    echo "restoring $from of $deployment to $target (UTC) into the new database $name; this takes some minutes"
+    apply <<< "$manifest" > /dev/null || die "the database $name could not be made"
+    ! restored "$name" || return 0
+    log="$(logs_of "$name")"
+    k delete cluster.postgresql.cnpg.io "$name" --ignore-not-found > /dev/null || true
+    return 1
+}
+
+# report <database> <time> [what it holds]: what the restored database holds.
+# The last is said when it holds an earlier moment than the time
 report() {
-    local name="$1" target="$2" pod migrations users entries newest
+    local name="$1" target="$2" held="${3:-}" pod migrations users entries newest
     pod="$(k get cluster.postgresql.cnpg.io "$name" -o 'jsonpath={.status.currentPrimary}')" &&
         migrations="$(query "$pod" "SELECT module, version, description FROM skali.migration_history
             ORDER BY applied_at DESC, module, version DESC LIMIT 5")" &&
@@ -174,6 +215,7 @@ report() {
         die "the restored database $name is there, but could not be read, see above"
     read -r entries newest <<< "$entries"
     echo "the database $name is restored to $target (UTC)"
+    [[ -z "$held" ]] || echo "$held"
     echo "its latest migrations:"
     sed 's/^/  /' <<< "$migrations"
     echo "users: $users"
@@ -199,7 +241,7 @@ restore() {
     target="$(utc "$to")" || die "'$to' is no time"
 
     set_deployment "$wanted"
-    local backed_up first last only in_use
+    local backed_up first last only listed in_use
     backed_up="$(backed_up_database "$namespace" "$values")" || exit 1
     [[ -n "$backed_up" ]] || die "$deployment has no backups: $values does not switch them on"
     read_storage_access "$deployment"
@@ -208,8 +250,8 @@ restore() {
     [[ -n "$from" ]] || from="$in_use"
     covered "$from"
     local range="from $first to at most $last (UTC).
-$last is when the log was last written, and the last change in it can be earlier: a time after
-the last change cannot be restored to"
+$last is when the log was last written, and the last change in it can be earlier: for a time
+after the last change, the database holds the data as of that change"
     local earlier=". Try an earlier time"
     if [[ -n "$only" ]]; then
         range="only $first (UTC), the moment of their base
@@ -238,17 +280,23 @@ written, within five minutes of a change"
             argocd.argoproj.io/compare-options=IgnoreExtraneous > /dev/null || die "$each could not be marked to be kept"
     done
 
-    local name manifest ending=()
-    name="database-$(date -u +%Y%m%d%H%M%S)"
+    local name log manifest ending=() worked=1 held=""
     # Postgres fails a restore to a time that no change in the log comes after
     [[ -z "$only" ]] || ending=(--set-string "database.restore.backupID=$only")
-    manifest="$(render database.yaml --set "database.name=$name" --set "database.restore.from=$from" \
-        --set-string "database.restore.targetTime=$target" "${ending[@]}")" || exit 1
-    echo "restoring $from of $deployment to $target (UTC) into the new database $name; this takes some minutes"
-    apply <<< "$manifest" > /dev/null || die "the database $name could not be made"
-    if ! restored "$name"; then
-        why_not "$name" >&2
-        k delete cluster.postgresql.cnpg.io "$name" --ignore-not-found > /dev/null || true
+    recover "${ending[@]}" || worked=""
+    # a change that was committed after the time is what Postgres stops at: with
+    # none in the log, all of it is what there was at that time
+    if [[ -z "$worked" && -z "$only" && "$log" == *"recovery ended before configured recovery target was reached"* ]]; then
+        echo "the log that the storage has holds no change after $target, so all of it is replayed instead"
+        local backup ended at of="where the last transaction in the log ended"
+        read -r backup ended <<< "$(backup_before "$target")"
+        at="$(last_change "$log")"
+        [[ -n "$at" ]] || at="$ended" of="where its base backup ended"
+        held="it holds the data as of $(utc "$at") (UTC), $of"
+        recover --set-string "database.restore.backupID=$backup" --set database.restore.toEndOfLog=true && worked=1
+    fi
+    if [[ -z "$worked" ]]; then
+        why_not "$log" >&2
         die "the restore did not work, see above, and $name is removed again. The backups cover $range$earlier"
     fi
     # as the chart renders it, so that Argo CD or Helm can take it over at a switch
@@ -258,7 +306,7 @@ written, within five minutes of a change"
     k annotate "cluster.postgresql.cnpg.io/$name" "skali/restored-from=$from" "skali/restored-to=$target" > /dev/null ||
         die "$name is restored, but could not be marked with where it came from"
 
-    report "$name" "$target"
+    report "$name" "$target" "$held"
     local kept
     kept="$(k get cluster.postgresql.cnpg.io "$in_use" --ignore-not-found -o name)" ||
         die "$name is restored, but the local cluster does not answer"

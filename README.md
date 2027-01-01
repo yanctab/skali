@@ -843,10 +843,13 @@ switch: `skali/restored-from`, the database whose backups it was restored from, 
 kubectl -n skali-demo-production get cluster.postgresql.cnpg.io <name> -o jsonpath='{.metadata.annotations}'
 ```
 
-A time after the last change that reached the storage cannot be restored to: the restore fails, the
-new database is removed, and you can try an earlier time. The range that `just db-restore` gives ends
-when the log was last written, and Postgres also writes it when nothing changed, so the last change
-can be earlier than the end of the range.
+The range that `just db-restore` gives ends when the log was last written, and Postgres also writes
+it when nothing changed, so the last change can be earlier than the end of the range. For a time
+after the last change that reached the storage, Postgres finds no change to stop at. `just
+db-restore` then removes that new database and makes another, from the whole log after the last
+backup before the time, which takes about as long again. It says which moment that database holds:
+where the last transaction in the log ended, or the end of the backup when there is none after it. A
+change that had not reached the storage is not in it.
 
 While there is one backup and no log has been written since it, only the moment of that backup can
 be restored: `just db-restore` names it, and takes that time and no other. Later times can be

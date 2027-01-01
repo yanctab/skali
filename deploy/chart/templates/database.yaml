@@ -43,7 +43,11 @@ spec:
       database: skali
       owner: skali
       recoveryTarget:
-        {{- if .backupID }}
+        {{- if .toEndOfLog }}
+        # no target: all the log after this backup, which holds no change that
+        # is later than the time asked for
+        backupID: {{ .backupID | quote }}
+        {{- else if .backupID }}
         # where this backup ended: no log after it has a time to stop at
         backupID: {{ .backupID | quote }}
         targetImmediate: true

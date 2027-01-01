@@ -31,7 +31,8 @@
           "properties": {
             "from": { "description": "The name the backups are filed under.", "type": "string", "minLength": 1 },
             "targetTime": { "description": "The time to restore to, in UTC.", "type": "string", "minLength": 1 },
-            "backupID": { "description": "Ends the restore where this backup ended, instead of at the time: for a backup with no log written after it.", "type": "string", "minLength": 1 }
+            "backupID": { "description": "Ends the restore where this backup ended, instead of at the time: for a backup with no log written after it.", "type": "string", "minLength": 1 },
+            "toEndOfLog": { "description": "Replays all the log after the backup `backupID`, instead of stopping at the time: for a log with no change after the time.", "type": "boolean" }
           }
         },
         "size": { "description": "The storage of the database, such as 1Gi.", "type": "string", "minLength": 1 }

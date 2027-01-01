@@ -319,7 +319,7 @@ archived() { [[ "$(sql "SELECT last_archived_wal >= '$closed' FROM pg_stat_archi
 
 # The log reaches the storage when Postgres closes a part of it, at most every
 # five minutes: it is closed now, so that there is no wait. Call it after the
-# change that follows the noted time: a restore needs one in the log
+# change that follows the noted time: the restore then stops at that time
 archive_log() {
     closed="$(sql "SELECT pg_walfile_name(pg_switch_wal())")"
     until_true 420 "the log to reach the storage" archived
