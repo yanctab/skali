@@ -123,7 +123,7 @@ export function GameChangesForm({ settings, save }: GameChangesFormProps) {
             onChange={(event) => setMargin(event.target.value)}
           />
         </FormField>
-        <Button type="submit" aria-disabled={waiting}>
+        <Button type="submit" aria-disabled={waiting} aria-busy={waiting}>
           {calendarTexts.saveGameChanges}
         </Button>
         {/* There from the start, so that a screen reader hears it fill */}

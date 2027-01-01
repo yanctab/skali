@@ -174,6 +174,10 @@ own for that. A file field, `<TextInput type="file">`, waits the same way: it
 opens no dialog and takes no dropped file. `disabled` is for what cannot be used
 for another reason, such as Sync now before an address is saved.
 
+Give the button whose own press is being saved `aria-busy` too, which tells a
+screen reader that it is at work. Others that wait with it get `aria-disabled`
+alone.
+
 Where a change takes away what has the focus, the button itself, its row or its
 form, say before the change where the focus goes:
 
