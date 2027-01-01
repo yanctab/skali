@@ -1303,6 +1303,8 @@ skali/scripts/selftest-secrets.sh || failed=$((failed + 1))
 skali/scripts/selftest-db-restore.sh || failed=$((failed + 1))
 # just up, just down and just ready, among stand-ins for Docker and the database
 skali/scripts/selftest-up.sh || failed=$((failed + 1))
+# just db-sweep, among stand-ins for psql and Docker
+skali/scripts/selftest-db-sweep.sh || failed=$((failed + 1))
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."
