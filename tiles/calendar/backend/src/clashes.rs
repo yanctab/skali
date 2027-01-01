@@ -32,6 +32,9 @@ pub struct Clash {
     pub mark: Mark,
     /// The coaches the two games share.
     pub coaches: Vec<String>,
+    /// Whether the reader may set it aside.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub may_set_aside: bool,
 }
 
 /// A game that clashes.
@@ -133,9 +136,16 @@ pub(crate) struct Game<'a> {
     cup_town: Option<String>,
     /// Under this between the two, they are tight.
     margin: TimeDelta,
+    /// The games that this one is set aside with, which group mode reads.
+    pub(crate) aside: Vec<i64>,
 }
 
 impl Game<'_> {
+    /// Whether the two are set aside, and so count for nobody.
+    pub(crate) fn set_aside(&self, other: &Game) -> bool {
+        self.aside.contains(&other.id)
+    }
+
     pub(crate) fn on(&self, day: NaiveDate) -> bool {
         (self.first_day..=self.last_day).contains(&day)
     }
@@ -267,6 +277,7 @@ pub(crate) fn coming<'a>(
                 hall: compared(&event.venue),
                 cup_town: (event.kind == Kind::Cup).then(|| town(&event.venue)),
                 margin,
+                aside: Vec::new(),
             }
         })
         .collect();
@@ -393,6 +404,7 @@ pub fn marks(
                     .filter(|&&(coach, _)| games[with].coached_by(coach))
                     .map(|(_, name)| name.to_string())
                     .collect(),
+                may_set_aside: false,
             });
         }
     }

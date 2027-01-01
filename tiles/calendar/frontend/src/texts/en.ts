@@ -703,4 +703,21 @@ export const en = {
   filterUnsaved:
     "Your filter and view could not be saved. Save again, or they are lost when you leave the page.",
   saveAgain: "Save again",
+
+  // Clashes that are set aside
+  asideHint:
+    "Can you handle a clash? Set it aside: then it counts for nobody, until either game gets a new time or venue.",
+  setAside: "Set aside",
+  setAsideWhat: (mark: string, _tight: boolean, game: string) => `the ${mark} with ${game}`,
+  noClashCounts: "No clash counts for this game.",
+  asideFold: (count: number) => `Set aside (${count})`,
+  asideBy: (mark: string, name: string, date: string) =>
+    `${mark} with this game. Set aside by ${name} on ${date}.`,
+  asideByCoach: (mark: string, date: string) =>
+    `${mark} with this game. Set aside by a coach on ${date}.`,
+  undoAside: "Undo",
+  undoAsideWhat: (mark: string, _tight: boolean, game: string) =>
+    `setting aside the ${mark} with ${game}`,
+  setAsideFailed: "The clash could not be set aside. Try again.",
+  undoAsideFailed: "The clash could not be brought back. Try again.",
 };

@@ -16,6 +16,7 @@ use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx, MailToUser, UserId};
 
+use crate::aside::Aside;
 use crate::check::{self, Calendar, Verdict};
 use crate::events::{self, Listed};
 use crate::requests::{self, Error, Stored, Suggestion};
@@ -344,6 +345,7 @@ async fn verdict(ctx: &Ctx, id: i64, exact: Exact) -> Result<Verdict, Error> {
         teams: &teams,
         timezone: zone::of(ctx),
         margin: game_changes::settings(ctx.db()).await?.margin,
+        aside: &Aside::load(ctx.db()).await?,
     };
     Ok(check::check(&suggestion, &game, &calendar))
 }

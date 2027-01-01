@@ -714,4 +714,22 @@ export const sv: typeof en = {
   filterUnsaved:
     "Ditt filter och din vy kunde inte sparas. Spara igen, annars går de förlorade när du lämnar sidan.",
   saveAgain: "Spara igen",
+
+  // Clashes that are set aside
+  asideHint:
+    "Klarar du en krock? Lägg den åt sidan: då räknas den inte för någon, tills en av matcherna får ny tid eller plats.",
+  setAside: "Lägg åt sidan",
+  setAsideWhat: (_mark: string, tight: boolean, game: string) =>
+    `${tight ? "det snäva" : "krocken"} med ${game}`,
+  noClashCounts: "Ingen krock räknas för den här matchen.",
+  asideFold: (count: number) => `Lagda åt sidan (${count})`,
+  asideBy: (mark: string, name: string, date: string) =>
+    `${mark} med den här matchen. Lagd åt sidan av ${name} den ${date}.`,
+  asideByCoach: (mark: string, date: string) =>
+    `${mark} med den här matchen. Lagd åt sidan av en ledare den ${date}.`,
+  undoAside: "Ångra",
+  undoAsideWhat: (_mark: string, tight: boolean, game: string) =>
+    `att ${tight ? "det snäva" : "krocken"} med ${game} lades åt sidan`,
+  setAsideFailed: "Krocken kunde inte läggas åt sidan. Försök igen.",
+  undoAsideFailed: "Krocken kunde inte tas tillbaka. Försök igen.",
 };

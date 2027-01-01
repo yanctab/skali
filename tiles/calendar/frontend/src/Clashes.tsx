@@ -2,13 +2,20 @@ import {
   Badge,
   Button,
   Figures,
+  Hint,
   LeadNote,
+  Message,
   Panel,
   Row,
   RowList,
   SectionTitle,
+  Summary,
+  clashWord,
+  focusWhenGone,
   inWords,
+  type ClashKind,
 } from "@skali/kit";
+import { useState, type ReactNode } from "react";
 import { clock, day, gameTitle, type CalendarEvent, type Clashes, type Group } from "./schedule";
 import { calendarTexts } from "./texts";
 
@@ -64,47 +71,197 @@ function withoutCoach({ games }: Group) {
   ];
 }
 
+/** A pair is set aside with `PUT`, and that is undone with `DELETE`. */
+export type AsideMethod = "PUT" | "DELETE";
+
+/** The setting aside of clashes, where they are read closer. */
+export interface Aside {
+  /** The other game of the pair whose change is being saved. */
+  saving: number | null;
+  /** What has just failed. */
+  failed: AsideMethod | null;
+  /** `button` is the one that was pressed, which the change takes away. */
+  change: (method: AsideMethod, one: number, other: number, button?: Element) => void;
+}
+
 interface GameClashesProps {
   event: CalendarEvent;
   clashes: Clashes;
   onShow: (game: CalendarEvent) => void;
+  aside?: Aside;
 }
 
-/** What one game clashes with, each with the way to the other game. */
-export function GameClashes({ event, clashes, onShow }: GameClashesProps) {
+interface PairRowProps {
+  other: CalendarEvent;
+  onShow: (game: CalendarEvent) => void;
+  mark?: ClashKind;
+  children: ReactNode;
+  /** The buttons after "Show that game". */
+  actions?: ReactNode;
+}
+
+/** The other game of a pair, with the way to it. */
+function PairRow({ other, onShow, mark, children, actions }: PairRowProps) {
+  return (
+    <Row
+      lead={<Lead game={other} />}
+      title={gameTitle(other)}
+      clash={mark}
+      marks={<Badge>{other.team}</Badge>}
+    >
+      {children}
+      <div className="flex flex-wrap gap-2 pt-1.5">
+        <Button variant="secondary" size="sm" onClick={() => onShow(other)}>
+          {calendarTexts.showGame}
+          <span className="sr-only"> {gameTitle(other)}</span>
+        </Button>
+        {actions}
+      </div>
+    </Row>
+  );
+}
+
+/** The words of a button after its own, for a screen reader. */
+const which = (
+  words: (mark: string, tight: boolean, game: string) => string,
+  mark: ClashKind,
+  other: CalendarEvent,
+) => <span className="sr-only"> {words(clashWord(mark), mark === "tight", gameTitle(other))}</span>;
+
+/**
+ * What one game clashes with, each with the way to the other game, and folded
+ * away what is set aside.
+ */
+export function GameClashes({ event, clashes, onShow, aside }: GameClashesProps) {
   const own = clashes.games.find(({ id }) => id === event.id)?.clashes ?? [];
   const rows = own.flatMap((clash) => {
     const other = clashes.games.find(({ id }) => id === clash.with);
     return other ? [{ clash, other }] : [];
   });
-  if (rows.length === 0) return null;
+  const setAside = (clashes.set_aside ?? []).flatMap((pair) => {
+    const [one, two] = pair.games;
+    if (one.id === event.id) return [{ pair, other: two }];
+    return two.id === event.id ? [{ pair, other: one }] : [];
+  });
+  if (rows.length === 0 && setAside.length === 0) return null;
   return (
     <section className="flex flex-col gap-2">
       <SectionTitle as="h3">{calendarTexts.clashes}</SectionTitle>
-      <RowList>
-        {rows.map(({ clash, other }) => (
-          <Row
-            key={other.id}
-            lead={<Lead game={other} />}
-            title={gameTitle(other)}
-            clash={clash.mark}
-            marks={<Badge>{other.team}</Badge>}
-          >
-            {other.venue && <p>{other.venue}</p>}
-            {clash.coaches.length > 0 && (
-              <p>{calendarTexts.sharedCoaches(clash.coaches.join(", "), clash.coaches.length)}</p>
-            )}
-            <div className="pt-1.5">
-              <Button variant="secondary" size="sm" onClick={() => onShow(other)}>
-                {calendarTexts.showGame}
-                <span className="sr-only"> {gameTitle(other)}</span>
-              </Button>
-            </div>
-          </Row>
-        ))}
-      </RowList>
+      {aside && rows.some(({ clash }) => clash.may_set_aside) && (
+        <Hint>{calendarTexts.asideHint}</Hint>
+      )}
+      {aside?.failed && (
+        <Message>
+          {aside.failed === "PUT" ? calendarTexts.setAsideFailed : calendarTexts.undoAsideFailed}
+        </Message>
+      )}
+      {rows.length === 0 ? (
+        <p>{calendarTexts.noClashCounts}</p>
+      ) : (
+        <RowList>
+          {rows.map(({ clash, other }) => (
+            <PairRow
+              key={other.id}
+              other={other}
+              onShow={onShow}
+              mark={clash.mark}
+              actions={
+                aside &&
+                clash.may_set_aside && (
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    data-set-aside={other.id}
+                    aria-disabled={aside.saving === other.id}
+                    onClick={(press) =>
+                      aside.change("PUT", event.id, other.id, press?.currentTarget)
+                    }
+                  >
+                    {calendarTexts.setAside}
+                    {which(calendarTexts.setAsideWhat, clash.mark, other)}
+                  </Button>
+                )
+              }
+            >
+              {other.venue && <p>{other.venue}</p>}
+              {clash.coaches.length > 0 && (
+                <p>{calendarTexts.sharedCoaches(clash.coaches.join(", "), clash.coaches.length)}</p>
+              )}
+            </PairRow>
+          ))}
+        </RowList>
+      )}
+      {setAside.length > 0 && (
+        <details>
+          <Summary>{calendarTexts.asideFold(setAside.length)}</Summary>
+          <RowList>
+            {setAside.map(({ pair, other }) => {
+              const date = inWords(day(pair.at), { day: "numeric", month: "short" });
+              return (
+                <PairRow
+                  key={other.id}
+                  other={other}
+                  onShow={onShow}
+                  actions={
+                    aside &&
+                    pair.may_undo && (
+                      <Button
+                        variant="quiet"
+                        size="sm"
+                        aria-disabled={aside.saving === other.id}
+                        onClick={(press) =>
+                          aside.change("DELETE", event.id, other.id, press?.currentTarget)
+                        }
+                      >
+                        {calendarTexts.undoAside}
+                        {which(calendarTexts.undoAsideWhat, pair.mark, other)}
+                      </Button>
+                    )
+                  }
+                >
+                  <p>
+                    {pair.by
+                      ? calendarTexts.asideBy(clashWord(pair.mark), pair.by, date)
+                      : calendarTexts.asideByCoach(clashWord(pair.mark), date)}
+                  </p>
+                </PairRow>
+              );
+            })}
+          </RowList>
+        </details>
+      )}
     </section>
   );
+}
+
+interface ChangingGameClashesProps extends Omit<GameClashesProps, "aside"> {
+  /** Saves the change, after which the clashes are read again. */
+  onAside?: (method: AsideMethod, one: number, other: number) => Promise<void>;
+}
+
+/** [`GameClashes`], with the saving of what is set aside or brought back. */
+export function ChangingGameClashes({ onAside, ...props }: ChangingGameClashesProps) {
+  const [saving, setSaving] = useState<number | null>(null);
+  const [failed, setFailed] = useState<AsideMethod | null>(null);
+  if (!onAside) return <GameClashes {...props} />;
+  const change: Aside["change"] = (method, one, other, button) => {
+    setSaving(other);
+    setFailed(null);
+    const section = button?.closest("section");
+    if (button && section) {
+      // Set aside, it goes into the fold; brought back, to its own button
+      focusWhenGone(button, () => [
+        method === "DELETE" ? section.querySelector(`[data-set-aside="${other}"]`) : null,
+        section.querySelector("summary"),
+        // An admin who is no coach, of the last one: neither is there
+        section.querySelector("button"),
+      ]);
+    }
+    onAside(method, one, other)
+      .catch(() => setFailed(method))
+      .finally(() => setSaving(null));
+  };
+  return <GameClashes {...props} aside={{ saving, failed, change }} />;
 }
 
 interface NextClashesProps extends Omit<GameClashesProps, "event"> {

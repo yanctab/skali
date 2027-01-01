@@ -8,6 +8,7 @@ use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use skali_module_api::serde::Serialize;
 use tile_teams_api::Team;
 
+use crate::aside::Aside;
 use crate::clashes::{self, Game};
 use crate::events::Listed;
 
@@ -95,9 +96,19 @@ pub fn group(
     picked: &[String],
     now: DateTime<Utc>,
     margin: TimeDelta,
+    aside: &Aside,
 ) -> Vec<GroupGame> {
     let limits = Limits::nodes(BUDGET);
-    group_within(limits, events, paired, coaches, picked, now, margin).0
+    group_within(
+        limits,
+        events,
+        paired,
+        coaches,
+        picked,
+        now,
+        (margin, aside),
+    )
+    .0
 }
 
 /// What a computation may use.
@@ -139,12 +150,15 @@ fn group_within(
     coaches: &[Coach],
     picked: &[String],
     now: DateTime<Utc>,
-    margin: TimeDelta,
+    (margin, aside): (TimeDelta, &Aside),
 ) -> (Vec<GroupGame>, usize) {
     let by_id: HashMap<i64, &Listed> = events.iter().map(|event| (event.id, event)).collect();
     let mut games = clashes::coming(events, paired, None, now, margin);
     // Not final: nobody can tell what a game without a venue clashes with
     games.retain(|game| !game.hall.is_empty());
+    for game in &mut games {
+        game.aside = aside.with(game.id).collect();
+    }
     let shared_teams = shared_teams(coaches, picked);
     let team = |game: &Game| by_id[&game.id].team.as_str();
     let (shared, others): (Vec<&Game>, Vec<&Game>) = games
@@ -302,7 +316,7 @@ fn crowded_days(games: &[Game], shared: &[&Game], fixed: &[Vec<&Game>]) -> HashS
 
 /// Whether nobody can be at both by their times.
 fn conflicts(one: &Game, other: &Game) -> bool {
-    one.side != other.side && clashes::by_times(one, other).is_some()
+    one.side != other.side && !one.set_aside(other) && clashes::by_times(one, other).is_some()
 }
 
 /// Whether the two share a day.
@@ -310,9 +324,12 @@ fn same_day(one: &Game, other: &Game) -> bool {
     one.first_day <= other.last_day && other.first_day <= one.last_day
 }
 
-/// Whether the two are in different halls, both known.
+/// Whether the two are in different halls, both known, and count as that.
 fn other_hall(one: &Game, other: &Game) -> bool {
-    !one.hall.is_empty() && !other.hall.is_empty() && one.hall != other.hall
+    !one.set_aside(other)
+        && !one.hall.is_empty()
+        && !other.hall.is_empty()
+        && one.hall != other.hall
 }
 
 /// Whether a coach who is given `other` cannot be given `game` too.
@@ -325,7 +342,8 @@ fn apart(game: &Game, other: &Game) -> bool {
 /// on one of its days than `allowed`.
 fn too_many_halls(game: &Game, theirs: &[&Game], allowed: usize) -> bool {
     days(game).any(|day| {
-        let of_day = theirs.iter().copied().filter(|other| other.on(day));
+        let counted = |other: &&Game| other.on(day) && !game.set_aside(other);
+        let of_day = theirs.iter().copied().filter(counted);
         halls(of_day.chain([game])) > allowed
     })
 }
@@ -343,9 +361,12 @@ fn held_by<'a>(
     if !too_many_halls(game, fixed, allowed) {
         return None;
     }
-    let elsewhere = fixed
-        .iter()
-        .find(|other| same_day(game, other) && !other.hall.is_empty() && other.hall != game.hall);
+    let elsewhere = fixed.iter().find(|other| {
+        same_day(game, other)
+            && !game.set_aside(other)
+            && !other.hall.is_empty()
+            && other.hall != game.hall
+    });
     elsewhere.map(|&other| (other, true))
 }
 
@@ -416,7 +437,9 @@ impl Search<'_> {
         // One team's games in one hall may overlap
         let at_once = |&index: &usize| {
             let other = self.games[index];
-            clashes::overlap(of, other) && (of.side != other.side || other_hall(of, other))
+            !of.set_aside(other)
+                && clashes::overlap(of, other)
+                && (of.side != other.side || other_hall(of, other))
         };
         if let Some(other) = given.iter().copied().find(at_once) {
             return Some((other, Why::Time));
@@ -670,7 +693,7 @@ mod tests {
             coaches,
             &picked,
             now.to_utc(),
-            clashes::MARGIN,
+            (clashes::MARGIN, &Aside::default()),
         )
     }
 
@@ -926,7 +949,7 @@ mod tests {
                 coaches,
                 &picked,
                 now.to_utc(),
-                clashes::MARGIN,
+                (clashes::MARGIN, &Aside::default()),
             );
             format!("{games:?}")
         })

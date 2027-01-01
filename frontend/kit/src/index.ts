@@ -8,7 +8,7 @@ export { Button, buttonClass } from "./Button";
 export type { ButtonSize, ButtonVariant } from "./Button";
 export { Card, cardTargetClass } from "./Card";
 export { Checkbox, Switch } from "./Checkbox";
-export { ClashMark } from "./ClashMark";
+export { ClashMark, clashWord } from "./ClashMark";
 export type { ClashKind } from "./ClashMark";
 export { CoachChips } from "./CoachChips";
 export { ColourDot, teamColours } from "./ColourDot";

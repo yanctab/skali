@@ -8,6 +8,7 @@ use chrono_tz::Tz;
 use skali_module_api::Ctx;
 use tile_teams_api::Team;
 
+use crate::aside::Aside;
 use crate::check::{Colour, Filling, Verdict};
 use crate::clashes::{self, Mark};
 use crate::events::Listed;
@@ -24,6 +25,7 @@ pub struct Game<'a> {
     pub coming: &'a [Listed],
     pub teams: &'a HashMap<String, Team>,
     pub margin: TimeDelta,
+    pub aside: &'a Aside,
     pub suggestions: &'a [Suggestion],
     /// Of each suggestion, in their order.
     pub verdicts: &'a [Verdict],
@@ -191,7 +193,8 @@ impl Writer {
         let game = of.game;
         let mut lines = Vec::from(self.played(game));
 
-        let marked = clashes::marks(of.coming, of.teams, None, Utc::now(), of.margin);
+        let mut marked = clashes::marks(of.coming, of.teams, None, Utc::now(), of.margin);
+        of.aside.take_from(&mut marked);
         if let Some(marked) = marked.get(&game.id) {
             lines.push(self.texts.clashes_today.to_string());
             for clash in &marked.clashes {

@@ -11,6 +11,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::sqlx;
 use skali_module_api::{Ctx, ListedUser, MailError, MailToUser, Refused, UserId};
 
+use crate::aside::Aside;
 use crate::check::{self, Calendar, Colour, Sent, Time, Verdict};
 use crate::events::Listed;
 use crate::requests::{self, Asked, Error, Stored};
@@ -147,6 +148,7 @@ async fn checked(ctx: &Ctx, drafts: Vec<Stored>) -> Result<Vec<(Ready, Vec<Verdi
     }
 
     let margin = game_changes::settings(ctx.db()).await?.margin;
+    let aside = Aside::load(ctx.db()).await?;
     let mut verdicts = Vec::new();
     for one in &ready {
         let mut sent = requests::sent(ctx).await?;
@@ -165,6 +167,7 @@ async fn checked(ctx: &Ctx, drafts: Vec<Stored>) -> Result<Vec<(Ready, Vec<Verdi
             teams: &one.asked.teams,
             timezone: zone::of(ctx),
             margin,
+            aside: &aside,
         };
         let of_one: Vec<Verdict> = one
             .draft
@@ -203,6 +206,7 @@ async fn mail(
 ) -> Result<MailToUser, Unsent> {
     let names: HashMap<UserId, String> = ctx.display_names(&[requester]).await?;
     let margin = game_changes::settings(ctx.db()).await?.margin;
+    let aside = Aside::load(ctx.db()).await?;
     let games: Vec<request_mail::Game> = drafts
         .iter()
         .map(|(ready, verdicts)| request_mail::Game {
@@ -210,6 +214,7 @@ async fn mail(
             coming: &ready.asked.coming,
             teams: &ready.asked.teams,
             margin,
+            aside: &aside,
             suggestions: &ready.draft.suggestions,
             verdicts,
             comment: &ready.draft.comment,

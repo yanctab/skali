@@ -727,6 +727,12 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         colours={colours}
         clashes={clashes}
         onShow={showGame}
+        onAside={(method, one, other) =>
+          client
+            .writeModule(moduleId, method, `/games/set-aside/${one}/${other}`)
+            // Read again after a refusal too: the pair may not clash any more
+            .finally(() => setChanged((count) => count + 1))
+        }
         focusFacts={focusFacts}
         asking={(event) => {
           const ofGame = sent?.requests.filter(({ games }) => games.includes(event.id)) ?? [];
