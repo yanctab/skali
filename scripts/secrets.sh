@@ -53,10 +53,11 @@ This line, with your public key from 'age-keygen -y $SKALI_AGE_KEY_FILE', is eno
 
     # sops gives the editor a plain copy in a temporary folder, and leaves it there
     # when the terminal is closed or it is killed: the folder is one of our own, removed
-    # on any end
+    # on any end. A closing terminal may hang up twice: the removal, and rm with it,
+    # ignores what would stop it half way
     private="$(umask 077 && mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/skali-secrets.XXXXXX")"
-    trap "rm -rf '$private'" EXIT
-    trap 'exit 130' INT TERM HUP
+    trap "trap '' INT TERM HUP; rm -rf '$private'" EXIT
+    trap 'trap "" INT TERM HUP; exit 130' INT TERM HUP
     TMPDIR="$private" SOPS_AGE_KEY_FILE="$SKALI_AGE_KEY_FILE" sops --config "$config" edit "$file" || status=$?
     case "$status" in
         0) echo "saved $file, encrypted; commit it, then 'just secrets-apply $1'" ;;

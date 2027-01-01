@@ -142,11 +142,25 @@ opens_decrypted() {
 }
 check "secrets-edit opens the decrypted content, also when nothing is changed" opens_decrypted
 stopped() { # stopped <how the editor stops>: in a process group of its own
-    local before
+    local before status=0 plain wrong=0
     before="$(sha256sum "$secrets")"
     rm -f "$EDITED"
-    ! STOP="$1" CONTENT=HALF=written setsid --wait just secrets-edit club || return 1
-    [[ -s "$EDITED" ]] && ! left_behind && [[ "$(sha256sum "$secrets")" == "$before" ]]
+    # The shell between just and the script dies at once on a hangup, so just ends
+    # while the script still removes the plain copy. Every process of the run holds
+    # the pipe: cat, outside their group, ends when the last of them has ended.
+    PATH="${run_path:-$PATH}" STOP="$1" CONTENT=HALF=written setsid --wait just secrets-edit club 2>&1 | cat || status=$?
+    [[ $status != 0 ]] || { echo "exit code 0: secrets-edit ended with success"; wrong=1; }
+    if [[ ! -s "$EDITED" ]]; then
+        echo "no file was given to the editor (exit code $status)"
+        wrong=1
+    elif left_behind; then
+        plain="$(cat "$EDITED")"
+        [[ -e "$plain" ]] || plain="$(dirname "$plain")"
+        echo "left behind: $plain (exit code $status)"
+        wrong=1
+    fi
+    [[ "$(sha256sum "$secrets")" == "$before" ]] || { echo "the encrypted file changed (exit code $status)"; wrong=1; }
+    return "$wrong"
 }
 check "no plain copy is left when the editor is interrupted" stopped 'kill -INT 0'
 check "no plain copy is left when sops is stopped" stopped 'kill -TERM $PPID; sleep 0.2'
@@ -154,6 +168,12 @@ check "no plain copy is left when the editor fails" stopped 'exit 1'
 # sops removes its plain copy itself on an interrupt, not on these
 check "no plain copy is left when the terminal is closed" stopped 'kill -HUP 0'
 check "no plain copy is left when sops is killed" stopped 'kill -KILL $PPID; sleep 0.2'
+# A closing terminal may hang up more than once: here again as rm starts on the copy
+mkdir -p "$tmp/hanging-up"
+printf '#!/usr/bin/env bash\nkill -HUP 0\nexec %s "$@"\n' "$(command -v rm)" > "$tmp/hanging-up/rm"
+chmod +x "$tmp/hanging-up/rm"
+hung_up_twice() { run_path="$tmp/hanging-up:$PATH" stopped 'kill -HUP 0'; }
+check "no plain copy is left when the terminal hangs up again during the removal" hung_up_twice
 
 # just secrets-apply, among stand-ins for the cluster's tools. Every argument of
 # the programs that see the secrets is noted, as the process list shows it
