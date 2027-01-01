@@ -116,6 +116,11 @@ db-up:
 db-down:
     @"{{ skali_dir }}/scripts/db.sh" down
 
+# drop the leftover test databases of test runs that are no longer alive
+[no-exit-message]
+db-sweep:
+    @"{{ skali_dir }}/scripts/db-sweep.sh"
+
 # make this machine's age key, which the secrets are encrypted to; never overwrites one
 [no-exit-message]
 secrets-key:

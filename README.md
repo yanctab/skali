@@ -169,6 +169,15 @@ just ready            the same check without starting anything: silent when Dock
                       local cluster is not looked at
 just down             stop what `just up` started: it runs `just db-down`, which removes the
                       local Postgres container and with it its databases
+just db-sweep         drop the test databases that test runs left behind when they were killed:
+                      those named skali_test_<pid>_<counter>_<nanos> whose process is gone,
+                      that are older than an hour and that have no connection. It drops them
+                      without force, so a database that gets a connection in between is kept.
+                      Says how many it dropped and kept, and touches no other database. It looks
+                      at the database of SKALI_DATABASE_URL, else at the local one; with none
+                      reachable it does nothing and says so. It sees only this machine's
+                      processes: a run elsewhere that holds a database for over an hour with
+                      no connection to it looks dead. Nothing runs it for you
 just build demo       build the demo variant: the program and the frontend, with a type
                       check of the panel app and of each tile's pages
 just dev demo         build, start the local database, migrate it and serve: open
